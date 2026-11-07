@@ -332,7 +332,7 @@ export default function DonateContent({ lang, initialSettings = null }: DonateCo
                     <h3 className="text-base sm:text-lg font-bold text-primary-950">
                       {t.donate_card_title}
                     </h3>
-                    <p className="text-xs text-gray-500 font-medium">
+                    <p className="text-xs text-primary-950 font-medium">
                       Visa / Mastercard / Apple Pay
                     </p>
                   </div>

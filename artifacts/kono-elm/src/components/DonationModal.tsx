@@ -356,7 +356,7 @@ export default function DonationModal({
                     <h3 className="text-sm font-bold text-primary-950">
                       {t.donate_card_title}
                     </h3>
-                    <p className="text-[11px] text-gray-400">
+                    <p className="text-xs text-primary-950 font-medium">
                       Visa / Mastercard / Apple Pay
                     </p>
                   </div>
