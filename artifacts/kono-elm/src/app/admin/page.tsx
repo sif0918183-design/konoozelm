@@ -34,7 +34,8 @@ import {
   XCircle,
   ExternalLink,
   Copy,
-  Settings
+  Settings,
+  Send
 } from 'lucide-react';
 import { searchBooks, type Book, getBookFiles } from '@/lib/archive-api';
 import { slugify, generateCategorySlug, generateEnglishSlug } from '@/lib/utils';
@@ -98,6 +99,16 @@ interface DonationRecord {
   donor_email: string | null;
   donor_message: string | null;
   status: 'pending' | 'verified' | 'rejected';
+  created_at: string;
+}
+
+interface DonorMessageRecord {
+  id: number;
+  donor_name: string | null;
+  donor_email: string | null;
+  donor_message: string | null;
+  payment_method: string | null;
+  lang: string | null;
   created_at: string;
 }
 
@@ -181,6 +192,8 @@ export default function AdminDashboard() {
 
   // Donations Log States
   const [donationsList, setDonationsList] = useState<DonationRecord[]>([]);
+  const [donorMessagesList, setDonorMessagesList] = useState<DonorMessageRecord[]>([]);
+  const [isLoadingDonorMessages, setIsLoadingDonorMessages] = useState(false);
   const [donationStats, setDonationStats] = useState({
     totalCount: 0,
     pendingCount: 0,
@@ -272,6 +285,21 @@ export default function AdminDashboard() {
     }
   }, []);
 
+  const fetchDonorMessages = useCallback(async () => {
+    setIsLoadingDonorMessages(true);
+    try {
+      const res = await fetch('/api/admin/donations/messages');
+      if (res.ok) {
+        const data = await res.json();
+        setDonorMessagesList(data.messages || []);
+      }
+    } catch (e) {
+      console.error('Error fetching donor messages:', e);
+    } finally {
+      setIsLoadingDonorMessages(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchCategories();
     fetchAuthors();
@@ -284,8 +312,9 @@ export default function AdminDashboard() {
       fetchDonationSettings();
     } else if (adminTab === 'donations_log') {
       fetchDonationsList();
+      fetchDonorMessages();
     }
-  }, [adminTab, fetchDonationSettings, fetchDonationsList]);
+  }, [adminTab, fetchDonationSettings, fetchDonationsList, fetchDonorMessages]);
 
   const handleFetchManagedBooks = useCallback(async (categorySlug: string) => {
     setIsLoadingManagedBooks(true);
@@ -1542,7 +1571,7 @@ export default function AdminDashboard() {
                 <div>
                   <h2 className="text-xl font-bold text-primary-950">{t.admin_donations_list}</h2>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    {lang === 'ar' ? 'استعراض والتحقق من التبرعات المستلمة' : 'Review & Verify Received Donations'}
+                    {lang === 'ar' ? 'استعراض والتحقق من تبرعات العملات الرقمية المستلمة' : 'Review & Verify Received Crypto Donations'}
                   </p>
                 </div>
               </div>
@@ -1714,6 +1743,88 @@ export default function AdminDashboard() {
                               </button>
                             )}
                           </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Separate Section: Donor Messages & Thank-You Feedback */}
+          <div className="mt-8 bg-white rounded-3xl shadow-sm border border-gray-200 overflow-hidden p-6 sm:p-8 space-y-6">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-3 bg-gold-50 text-gold-700 rounded-2xl border border-gold-200">
+                  <Send className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-primary-950">
+                    {lang === 'ar' ? 'رسائل وكلمات المتبرعين (صفحة الشكر)' : 'Donor Feedback & Messages (Thank-You Page)'}
+                  </h2>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {lang === 'ar'
+                      ? 'رسائل التشجيع والتعريف الواردة من المتبرعين (بيانات اختيارية ومستقلة عن الإحصائيات المالية)'
+                      : 'Encouraging messages and contacts submitted by donors (optional data, separate from financials)'}
+                  </p>
+                </div>
+              </div>
+              <span className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full font-bold text-xs">
+                {donorMessagesList.length} {lang === 'ar' ? 'رسالة' : 'messages'}
+              </span>
+            </div>
+
+            {isLoadingDonorMessages ? (
+              <div className="flex justify-center py-12">
+                <Loader2 className="w-6 h-6 animate-spin text-gold-600" />
+              </div>
+            ) : donorMessagesList.length === 0 ? (
+              <div className="text-center py-12 text-gray-400">
+                <Send className="w-10 h-10 mx-auto mb-2 opacity-20" />
+                <p className="font-bold text-xs">
+                  {lang === 'ar' ? 'لا توجد رسائل تشجيع مسجلة حالياً.' : 'No donor messages received yet.'}
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-right rtl:text-right ltr:text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-gray-200 bg-gray-50 text-gray-500 font-bold">
+                      <th className="p-3">#</th>
+                      <th className="p-3">{lang === 'ar' ? 'الاسم' : 'Name'}</th>
+                      <th className="p-3">{lang === 'ar' ? 'البريد الإلكتروني' : 'Email'}</th>
+                      <th className="p-3">{lang === 'ar' ? 'الرسالة' : 'Message'}</th>
+                      <th className="p-3">{lang === 'ar' ? 'طريقة الدفع' : 'Payment Method'}</th>
+                      <th className="p-3">{lang === 'ar' ? 'اللغة' : 'Lang'}</th>
+                      <th className="p-3">{lang === 'ar' ? 'التاريخ' : 'Date'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {donorMessagesList.map((m) => (
+                      <tr key={m.id} className="hover:bg-gray-50/80 transition-colors">
+                        <td className="p-3 font-mono text-gray-400">#{m.id}</td>
+                        <td className="p-3 font-bold text-primary-950">
+                          {m.donor_name || <span className="text-gray-400 font-normal italic">{lang === 'ar' ? 'فاعل خير' : 'Anonymous'}</span>}
+                        </td>
+                        <td className="p-3 font-mono text-gray-600 dir-ltr text-left">
+                          {m.donor_email || '—'}
+                        </td>
+                        <td className="p-3 max-w-[280px]">
+                          <div className="text-gray-700 leading-relaxed break-words">
+                            {m.donor_message || '—'}
+                          </div>
+                        </td>
+                        <td className="p-3">
+                          <span className="px-2 py-0.5 rounded-full bg-primary-50 text-primary-900 border border-primary-200 text-[10px] font-bold">
+                            {m.payment_method || 'unknown'}
+                          </span>
+                        </td>
+                        <td className="p-3 uppercase font-bold text-[10px] text-gray-500">
+                          {m.lang || 'ar'}
+                        </td>
+                        <td className="p-3 text-gray-500 text-[11px] whitespace-nowrap">
+                          {new Date(m.created_at).toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US')}
                         </td>
                       </tr>
                     ))}
