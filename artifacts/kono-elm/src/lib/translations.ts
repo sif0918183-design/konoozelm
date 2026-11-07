@@ -59,6 +59,13 @@ export interface TranslationKeys {
   donate_subtitle: string;
   donate_any_amount: string;
   donate_select_method: string;
+  donate_method_card: string;
+  donate_method_card_desc: string;
+  donate_method_crypto: string;
+  donate_method_crypto_desc: string;
+  donate_card_title: string;
+  donate_card_info: string;
+  donate_card_button: string;
   donate_amount_preset: string;
   donate_custom_amount: string;
   donate_transfer_instruction: string;
@@ -86,6 +93,29 @@ export interface TranslationKeys {
   donate_page_meta_desc: string;
   donate_share_title: string;
   donate_share_text: string;
+
+  // Thank You Page Keys
+  thank_you_title: string;
+  thank_you_subtitle: string;
+  thank_you_badge: string;
+  thank_you_gratitude_heading: string;
+  thank_you_gratitude_body: string;
+  thank_you_impact_heading: string;
+  thank_you_impact_1: string;
+  thank_you_impact_2: string;
+  thank_you_impact_3: string;
+  thank_you_form_title: string;
+  thank_you_form_subtitle: string;
+  thank_you_name_label: string;
+  thank_you_name_placeholder: string;
+  thank_you_email_label: string;
+  thank_you_email_placeholder: string;
+  thank_you_message_label: string;
+  thank_you_message_placeholder: string;
+  thank_you_submit_btn: string;
+  thank_you_submitted_success: string;
+  thank_you_return_home: string;
+  thank_you_browse_library: string;
 
   // Admin Keys
   admin_title: string;
@@ -269,9 +299,16 @@ export const translations: Record<Language, TranslationKeys> = {
     // Donation Strings
     donate_button_text: '❤️ ادعم مكتبة الهدى',
     donate_title: 'ساهم في استمرار مكتبة الهدى',
-    donate_subtitle: 'مكتبة الهدى مشروع معرفي يهدف إلى إتاحة المصادر الإسلامية والكتب والمخطوطات للباحثين وطلاب العلم والقراء. دعمك يساعدنا على استمرار تشغيل المكتبة وتطويرها وإتاحة محتواها.',
+    donate_subtitle: 'كل يوم يمر دون دعمكم يعني كتابًا قد يبقى حبيسًا، ومخطوطة قد تندثر. مكتبة الهدى الإسلامية تعمل بلا توقف لتصل هذه الكنوز إلى كل باحث ومسلم. تبرعك اليوم لا يدعم مكتبة فحسب، بل يحفظ علمًا لأجيال قادمة. ساهم الآن، فالأجر مستمر ❤️',
     donate_any_amount: 'يمكنك التبرع بأي مبلغ يناسبك.',
     donate_select_method: 'اختر طريقة التبرع',
+    donate_method_card: 'بطاقة بنكية (Visa/Mastercard)',
+    donate_method_card_desc: 'دفع إلكتروني آمن ومباشر عبر البطاقات المصرفية',
+    donate_method_crypto: 'تحويل رقمي (USDT)',
+    donate_method_crypto_desc: 'تحويل عملات رقمية عبر شبكة TRON (TRC-20)',
+    donate_card_title: 'الدفع الآمن بالبطاقة البنكية',
+    donate_card_info: 'سيتم توجيهك إلى صفحة الدفع الآمنة التابعة لـ NardoPay لتحديد العملة والمبلغ وإتمام التبرع بأمان.',
+    donate_card_button: 'المتابعة إلى صفحة الدفع الآمنة',
     donate_amount_preset: 'مبلغ التبرع المقترح',
     donate_custom_amount: 'مبلغ آخر',
     donate_transfer_instruction: 'حوّل {amount} {currency} إلى العنوان التالي:',
@@ -299,6 +336,29 @@ export const translations: Record<Language, TranslationKeys> = {
     donate_page_meta_desc: 'مساهمتك تمكننا من إتاحة آلاف الكتب والمخطوطات الإسلامية مجانًا للباحثين والقراء حول العالم.',
     donate_share_title: 'ادعم مكتبة الهدى الرقمية',
     donate_share_text: 'ساهم في دعم مكتبة الهدى واستمرار إتاحة الكتب والمخطوطات الإسلامية مجاناً للجميع.',
+
+    // Thank You Page Strings
+    thank_you_title: 'شكراً جزيلاً لدعمكم النبيل',
+    thank_you_subtitle: 'جزاكم الله خير الجزاء على مساهمتكم الكريمة في نصرة العلم وإتاحته للجميع',
+    thank_you_badge: 'تقبل الله طاعتكم وعملكم الصالح',
+    thank_you_gratitude_heading: 'أثر عطائكم مستمر بإذن الله',
+    thank_you_gratitude_body: 'بفضل تبرعكم ودعمكم، تستمر مكتبة الهدى الإسلامية في صيانة خوادمها، وفهرسة المخطوطات النادرة، وتوفير مصادر العلم الشرعي والمعرفي مجاناً لكل باحث ومسلم في أصقاع المعمورة دون عوائق أو قيود.',
+    thank_you_impact_heading: 'كيف تسهم في تغيير المشهد المعرفي؟',
+    thank_you_impact_1: 'حفظ المخطوطات والكتب النادرة من التلف أو الاندثار الرقمي.',
+    thank_you_impact_2: 'تغطية تكاليف الخوادم السحابية والشبكات لضمان وصول سريع ومجاني للجميع.',
+    thank_you_impact_3: 'إتاحة أدوات قراءة متقدمة وبحث سريع لطلاب العلم والباحثين.',
+    thank_you_form_title: 'عرّفنا بنفسك أو اترك كلمة تشجيع (اختياري)',
+    thank_you_form_subtitle: 'يسعدنا جداً التعرف على شركائنا في مسيرة الخير وسماع كلماتكم الكريمة لفريق العمل. جميع الحقول اختيارية تماماً.',
+    thank_you_name_label: 'الاسم (اختياري)',
+    thank_you_name_placeholder: 'مثال: فاعل خير، أو اسمك الكريم',
+    thank_you_email_label: 'البريد الإلكتروني (اختياري)',
+    thank_you_email_placeholder: 'name@example.com (للتواصل عند الحاجة فقط)',
+    thank_you_message_label: 'رسالة أو دعاء أو كلمة تشجيع (اختياري)',
+    thank_you_message_placeholder: 'اكتب ما تراه مناسباً من دعاء أو ملاحظات تطويرية...',
+    thank_you_submit_btn: 'إرسال الكلمة',
+    thank_you_submitted_success: 'تم استلام كلمتكم الطيبة بكل امتنان، بارك الله فيكم ونفع بكم.',
+    thank_you_return_home: 'العودة إلى الصفحة الرئيسية',
+    thank_you_browse_library: 'تصفح كتب المكتبة',
 
     // Admin Strings
     admin_title: 'لوحة تحكم مكتبة الهدى',
@@ -480,9 +540,16 @@ export const translations: Record<Language, TranslationKeys> = {
     // Donation Strings
     donate_button_text: '❤️ Support Huda Library',
     donate_title: 'Support Huda Library',
-    donate_subtitle: 'Huda Library is a non-profit knowledge project dedicated to providing free access to Islamic resources, books, and manuscripts for researchers and readers worldwide. Your support helps us maintain and develop our services.',
+    donate_subtitle: 'Every day without your support means a book may remain inaccessible and a manuscript lost to time. Huda Islamic Library operates tirelessly to bring these treasures to researchers and seekers of knowledge worldwide. Your donation today preserves wisdom for future generations. Contribute now, your reward is ongoing ❤️',
     donate_any_amount: 'You can donate any amount that suits you.',
     donate_select_method: 'Select Donation Method',
+    donate_method_card: 'Bank Card (Visa/Mastercard)',
+    donate_method_card_desc: 'Secure and direct card payment via credit/debit cards',
+    donate_method_crypto: 'Digital Transfer (USDT)',
+    donate_method_crypto_desc: 'Crypto transfer via TRON (TRC-20) network',
+    donate_card_title: 'Secure Bank Card Payment',
+    donate_card_info: 'You will be redirected to the secure NardoPay checkout page where you can choose your currency and amount.',
+    donate_card_button: 'Proceed to Secure Payment',
     donate_amount_preset: 'Suggested Donation Amount',
     donate_custom_amount: 'Custom Amount',
     donate_transfer_instruction: 'Transfer {amount} {currency} to the following address:',
@@ -510,6 +577,29 @@ export const translations: Record<Language, TranslationKeys> = {
     donate_page_meta_desc: 'Your contribution enables us to provide thousands of Islamic books & manuscripts for free to researchers worldwide.',
     donate_share_title: 'Support Huda Library',
     donate_share_text: 'Support Huda Library in providing free access to Islamic books and manuscripts for everyone.',
+
+    // Thank You Page Strings
+    thank_you_title: 'Thank You for Your Generous Support',
+    thank_you_subtitle: 'May your noble contribution bring continuous blessings in supporting knowledge for all.',
+    thank_you_badge: 'May your good deeds be accepted',
+    thank_you_gratitude_heading: 'Your Impact Resonates Worldwide',
+    thank_you_gratitude_body: 'Thanks to your support, Huda Islamic Library continues maintaining fast servers, digitizing rare manuscripts, and keeping thousands of Islamic and scholarly works free and unrestricted for researchers across the world.',
+    thank_you_impact_heading: 'How Your Contribution Helps',
+    thank_you_impact_1: 'Preserving rare Islamic manuscripts and books from digital loss.',
+    thank_you_impact_2: 'Covering cloud infrastructure costs to ensure 24/7 fast access.',
+    thank_you_impact_3: 'Delivering modern research and reading tools to students worldwide.',
+    thank_you_form_title: 'Introduce Yourself or Leave a Message (Optional)',
+    thank_you_form_subtitle: 'We would love to know our partners in this noble mission. All fields are completely optional.',
+    thank_you_name_label: 'Name (Optional)',
+    thank_you_name_placeholder: 'e.g., Anonymous or your name',
+    thank_you_email_label: 'Email (Optional)',
+    thank_you_email_placeholder: 'name@example.com (Only for communication if needed)',
+    thank_you_message_label: 'Message or Words of Encouragement (Optional)',
+    thank_you_message_placeholder: 'Share your thoughts, prayers, or suggestions...',
+    thank_you_submit_btn: 'Send Message',
+    thank_you_submitted_success: 'Your kind message has been received with sincere gratitude. Thank you!',
+    thank_you_return_home: 'Return to Home',
+    thank_you_browse_library: 'Browse Books',
 
     // Admin Strings
     admin_title: 'Huda Library Control Panel',

@@ -10,9 +10,12 @@ import {
   Heart,
   Send,
   Loader2,
-  QrCode,
   DollarSign,
-  Info
+  Info,
+  CreditCard,
+  Coins,
+  ShieldCheck,
+  ArrowUpRight
 } from 'lucide-react';
 import { translations, type Language } from '@/lib/translations';
 import QRCodeDisplay from './QRCodeDisplay';
@@ -39,6 +42,8 @@ interface DonationModalProps {
   initialSettings?: DonationSettings | null;
 }
 
+const NARDOPAY_CHECKOUT_URL = 'https://hudalibrary.nardopay.com/p/hudalibrary';
+
 export default function DonationModal({
   isOpen,
   onClose,
@@ -48,6 +53,8 @@ export default function DonationModal({
   const t = translations[lang];
   const [settings, setSettings] = useState<DonationSettings | null>(initialSettings);
   const [isLoadingSettings, setIsLoadingSettings] = useState(!initialSettings);
+  // Default to Bank Card (Visa/Mastercard)
+  const [selectedMethod, setSelectedMethod] = useState<'card' | 'crypto'>('card');
   const [selectedAmount, setSelectedAmount] = useState<number | 'custom'>(10);
   const [customAmount, setCustomAmount] = useState<string>('');
   const [copied, setCopied] = useState(false);
@@ -212,12 +219,8 @@ export default function DonationModal({
   const currency = settings?.currency || 'USDT';
   const network = settings?.network || 'TRON (TRC-20)';
   const walletAddress = settings?.wallet_address || 'TSC67u84nbzYSiKoDLBnVB3csFXLBFYUy6';
-  const title = lang === 'ar'
-    ? (settings?.title_ar || t.donate_title)
-    : (settings?.title_en || t.donate_title);
-  const description = lang === 'ar'
-    ? (settings?.description_ar || t.donate_subtitle)
-    : (settings?.description_en || t.donate_subtitle);
+  const title = t.donate_title;
+  const description = t.donate_subtitle;
   const presetAmounts = settings?.preset_amounts || [5, 10, 25, 50, 100];
   const explorerUrlTemplate = settings?.explorer_url_template || 'https://tronscan.org/#/address/{address}';
   const explorerUrl = explorerUrlTemplate.replace('{address}', walletAddress);
@@ -273,7 +276,7 @@ export default function DonationModal({
             </div>
           </div>
 
-          <p className="text-xs text-primary-100/80 leading-relaxed mt-2">
+          <p className="text-xs text-primary-100/80 leading-relaxed mt-2 line-clamp-3">
             {description}
           </p>
 
@@ -313,152 +316,224 @@ export default function DonationModal({
             </div>
           ) : activeTab === 'donate' ? (
             <>
-              {/* Network Badge */}
-              <div className="flex items-center justify-between p-3 bg-white rounded-2xl border border-gray-200/80 shadow-sm">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-3 h-3 rounded-full bg-emerald-500 animate-ping inline-block" />
-                  <span className="text-xs font-bold text-gray-700">{currency}</span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 bg-primary-50 text-primary-800 rounded-full border border-primary-200/60">
-                    {network}
-                  </span>
-                </div>
-                <span className="text-[11px] font-semibold text-gray-400">
-                  Crypto Transfer
-                </span>
+              {/* Method Switcher inside Modal */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedMethod('card')}
+                  className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 border ${
+                    selectedMethod === 'card'
+                      ? 'bg-primary-900 text-white border-primary-900 shadow-md'
+                      : 'bg-white text-gray-700 border-gray-200 hover:border-gold-400'
+                  }`}
+                >
+                  <CreditCard className="w-4 h-4 text-gold-400" />
+                  <span>{lang === 'ar' ? 'بطاقة بنكية' : 'Bank Card'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedMethod('crypto')}
+                  className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 border ${
+                    selectedMethod === 'crypto'
+                      ? 'bg-primary-900 text-white border-primary-900 shadow-md'
+                      : 'bg-white text-gray-700 border-gray-200 hover:border-gold-400'
+                  }`}
+                >
+                  <Coins className="w-4 h-4 text-gold-400" />
+                  <span>{lang === 'ar' ? 'تحويل USDT' : 'USDT Crypto'}</span>
+                </button>
               </div>
 
-              {/* Amount Selection */}
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-2">
-                  {t.donate_amount_preset}
-                </label>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                  {presetAmounts.map((amt) => (
-                    <button
-                      key={amt}
-                      type="button"
-                      onClick={() => handleSelectAmount(amt)}
-                      className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
-                        selectedAmount === amt
-                          ? 'bg-primary-900 text-white border-primary-900 shadow-md scale-105'
-                          : 'bg-white text-gray-700 border-gray-200 hover:border-gold-400 hover:bg-gold-50/30'
-                      }`}
-                    >
-                      ${amt}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => handleSelectAmount('custom')}
-                    className={`py-2 px-2 rounded-xl text-[11px] font-bold transition-all border ${
-                      selectedAmount === 'custom'
-                        ? 'bg-primary-900 text-white border-primary-900 shadow-md scale-105'
-                        : 'bg-white text-gray-700 border-gray-200 hover:border-gold-400'
-                    }`}
-                  >
-                    {t.donate_custom_amount}
-                  </button>
-                </div>
-
-                {selectedAmount === 'custom' && (
-                  <div className="mt-3">
-                    <input
-                      type="number"
-                      min="1"
-                      step="any"
-                      placeholder={lang === 'ar' ? 'أدخل المبلغ بالدولار ($)' : 'Enter amount in USD ($)'}
-                      value={customAmount}
-                      onChange={(e) => setCustomAmount(e.target.value)}
-                      className="w-full px-4 py-2.5 rounded-xl border border-gray-300 text-sm focus:ring-2 focus:ring-primary-500 outline-none bg-white"
-                    />
+              {/* View 1: Card Checkout (Default) */}
+              {selectedMethod === 'card' ? (
+                <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm text-center space-y-4">
+                  <div className="w-12 h-12 rounded-2xl bg-primary-50 text-primary-900 border border-primary-200 flex items-center justify-center mx-auto">
+                    <CreditCard className="w-6 h-6 text-gold-600" />
                   </div>
-                )}
-              </div>
 
-              {/* Transfer Instruction */}
-              <div className="p-3 bg-gold-50/80 rounded-2xl border border-gold-200 text-center">
-                <p className="text-xs font-bold text-primary-950">
-                  {t.donate_transfer_instruction
-                    .replace('{amount}', displayAmount)
-                    .replace('{currency}', '')}
-                </p>
-              </div>
-
-              {/* Wallet Address & QR Code Box */}
-              <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-sm space-y-4">
-                <div className="flex flex-col sm:flex-row items-center gap-4">
-                  <QRCodeDisplay
-                    value={walletAddress}
-                    size={130}
-                    qrImageUrl={settings?.qr_code}
-                    className="flex-shrink-0"
-                  />
-
-                  <div className="flex-1 w-full space-y-2 text-center sm:text-right rtl:sm:text-right ltr:sm:text-left min-w-0">
-                    <span className="text-[10px] font-bold uppercase text-gray-400 tracking-wider block">
-                      {t.donate_wallet_address} ({network})
-                    </span>
-
-                    {/* Word-break address container */}
-                    <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 font-mono text-xs text-primary-950 font-bold break-all selection:bg-gold-200 selection:text-primary-950 shadow-inner dir-ltr text-left">
-                      {walletAddress}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleCopyAddress}
-                      className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-sm ${
-                        copied
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-primary-900 text-white hover:bg-primary-800'
-                      }`}
-                    >
-                      {copied ? (
-                        <>
-                          <Check className="w-4 h-4" />
-                          <span>{t.donate_address_copied}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-4 h-4 text-gold-400" />
-                          <span>{t.donate_copy_address}</span>
-                        </>
-                      )}
-                    </button>
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-bold text-primary-950">
+                      {t.donate_card_title}
+                    </h3>
+                    <p className="text-xs text-primary-950 font-medium">
+                      Visa / Mastercard / Apple Pay
+                    </p>
                   </div>
-                </div>
 
-                {/* Blockchain Explorer Link */}
-                <div className="pt-2 border-t border-gray-100 flex justify-center">
+                  <p className="text-xs text-gray-600 leading-relaxed">
+                    {t.donate_card_info}
+                  </p>
+
                   <a
-                    href={explorerUrl}
+                    href={NARDOPAY_CHECKOUT_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs text-primary-800 hover:text-gold-700 font-bold transition-colors"
+                    className="w-full inline-flex items-center justify-center gap-2 py-3 bg-primary-900 hover:bg-primary-800 text-white rounded-xl font-bold text-xs shadow-md transition-all"
                   >
-                    <span>{t.donate_explorer_link}</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>{t.donate_card_button}</span>
+                    <ArrowUpRight className="w-4 h-4 text-gold-400" />
                   </a>
-                </div>
-              </div>
 
-              {/* Warning Banner */}
-              <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 flex items-start gap-3">
-                <ShieldAlert className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
-                <div className="text-xs space-y-1">
-                  <p className="font-bold text-amber-900">
-                    {t.donate_warning_title
-                      .replace('{currency}', currency)
-                      .replace('{network}', network)}
-                  </p>
-                  <p className="text-amber-800/90 leading-relaxed">
-                    {t.donate_warning_desc}
-                  </p>
+                  <div className="pt-2 border-t border-gray-100 flex items-center justify-center gap-1.5 text-[10px] text-gray-500">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>
+                      {lang === 'ar'
+                        ? 'الدفع مشفر ومؤمّن عبر منصة NardoPay'
+                        : 'Secure payment encrypted via NardoPay'}
+                    </span>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                /* View 2: Crypto USDT Flow (Intact) */
+                <>
+                  {/* Network Badge */}
+                  <div className="flex items-center justify-between p-3 bg-white rounded-2xl border border-gray-200/80 shadow-sm">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-3 h-3 rounded-full bg-emerald-500 animate-ping inline-block" />
+                      <span className="text-xs font-bold text-gray-700">{currency}</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 bg-primary-50 text-primary-800 rounded-full border border-primary-200/60">
+                        {network}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-gray-400">
+                      Crypto Transfer
+                    </span>
+                  </div>
+
+                  {/* Amount Selection */}
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-2">
+                      {t.donate_amount_preset}
+                    </label>
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                      {presetAmounts.map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => handleSelectAmount(amt)}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
+                            selectedAmount === amt
+                              ? 'bg-primary-900 text-white border-primary-900 shadow-md scale-105'
+                              : 'bg-white text-gray-700 border-gray-200 hover:border-gold-400 hover:bg-gold-50/30'
+                          }`}
+                        >
+                          ${amt}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => handleSelectAmount('custom')}
+                        className={`py-2 px-2 rounded-xl text-[11px] font-bold transition-all border ${
+                          selectedAmount === 'custom'
+                            ? 'bg-primary-900 text-white border-primary-900 shadow-md scale-105'
+                            : 'bg-white text-gray-700 border-gray-200 hover:border-gold-400'
+                        }`}
+                      >
+                        {t.donate_custom_amount}
+                      </button>
+                    </div>
+
+                    {selectedAmount === 'custom' && (
+                      <div className="mt-3">
+                        <input
+                          type="number"
+                          min="1"
+                          step="any"
+                          placeholder={lang === 'ar' ? 'أدخل المبلغ بالدولار ($)' : 'Enter amount in USD ($)'}
+                          value={customAmount}
+                          onChange={(e) => setCustomAmount(e.target.value)}
+                          className="w-full px-4 py-2.5 rounded-xl border border-gray-300 text-sm focus:ring-2 focus:ring-primary-500 outline-none bg-white"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Transfer Instruction */}
+                  <div className="p-3 bg-gold-50/80 rounded-2xl border border-gold-200 text-center">
+                    <p className="text-xs font-bold text-primary-950">
+                      {t.donate_transfer_instruction
+                        .replace('{amount}', displayAmount)
+                        .replace('{currency}', '')}
+                    </p>
+                  </div>
+
+                  {/* Wallet Address & QR Code Box */}
+                  <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-sm space-y-4">
+                    <div className="flex flex-col sm:flex-row items-center gap-4">
+                      <QRCodeDisplay
+                        value={walletAddress}
+                        size={130}
+                        qrImageUrl={settings?.qr_code}
+                        className="flex-shrink-0"
+                      />
+
+                      <div className="flex-1 w-full space-y-2 text-center sm:text-right rtl:sm:text-right ltr:sm:text-left min-w-0">
+                        <span className="text-[10px] font-bold uppercase text-gray-400 tracking-wider block">
+                          {t.donate_wallet_address} ({network})
+                        </span>
+
+                        <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 font-mono text-xs text-primary-950 font-bold break-all selection:bg-gold-200 selection:text-primary-950 shadow-inner dir-ltr text-left">
+                          {walletAddress}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={handleCopyAddress}
+                          className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-sm ${
+                            copied
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-primary-900 text-white hover:bg-primary-800'
+                          }`}
+                        >
+                          {copied ? (
+                            <>
+                              <Check className="w-4 h-4" />
+                              <span>{t.donate_address_copied}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-4 h-4 text-gold-400" />
+                              <span>{t.donate_copy_address}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Blockchain Explorer Link */}
+                    <div className="pt-2 border-t border-gray-100 flex justify-center">
+                      <a
+                        href={explorerUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs text-primary-800 hover:text-gold-700 font-bold transition-colors"
+                      >
+                        <span>{t.donate_explorer_link}</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  </div>
+
+                  {/* Warning Banner */}
+                  <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 flex items-start gap-3">
+                    <ShieldAlert className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                    <div className="text-xs space-y-1">
+                      <p className="font-bold text-amber-900">
+                        {t.donate_warning_title
+                          .replace('{currency}', currency)
+                          .replace('{network}', network)}
+                      </p>
+                      <p className="text-amber-800/90 leading-relaxed">
+                        {t.donate_warning_desc}
+                      </p>
+                    </div>
+                  </div>
+                </>
+              )}
             </>
           ) : (
-            /* Confirmation Form Tab */
+            /* Confirmation Form Tab for USDT */
             <form onSubmit={handleSubmitConfirmation} className="space-y-4">
               <div className="p-3 bg-primary-50 rounded-2xl border border-primary-100 text-xs text-primary-900 flex items-start gap-2">
                 <Info className="w-4 h-4 text-primary-700 flex-shrink-0 mt-0.5" />
