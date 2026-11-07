@@ -62,18 +62,55 @@ export async function PATCH(req: Request) {
   }
 
   try {
-    const { id, status } = await req.json();
+    const { id, status, admin_notes, admin_name } = await req.json();
 
     if (!id || !['verified', 'rejected', 'pending'].includes(status)) {
       return NextResponse.json({ error: 'Invalid parameters' }, { status: 400 });
     }
 
-    const { data, error } = await client
+    // 1. Fetch current record to verify payment method and prevent multiple verifications
+    const { data: existingDonation, error: fetchErr } = await client
       .from('donations')
-      .update({ status })
+      .select('id, status, payment_method, amount, currency, gateway_txn_id')
       .eq('id', id)
-      .select()
       .single();
+
+    if (fetchErr || !existingDonation) {
+      return NextResponse.json({ error: 'Donation not found' }, { status: 404 });
+    }
+
+    // 2. Prevent re-verifying an already verified transaction
+    if (status === 'verified' && existingDonation.status === 'verified') {
+      return NextResponse.json(
+        { error: 'Donation transaction has already been verified previously' },
+        { status: 400 }
+      );
+    }
+
+    // 3. Prepare atomic update fields
+    const updatePayload: Record<string, any> = {
+      status
+    };
+
+    // If verifying a card donation manually, audit the administrator's action
+    if (status === 'verified') {
+      updatePayload.admin_verified_by = admin_name ? String(admin_name).trim() : 'Authorized Administrator';
+      updatePayload.admin_verified_at = new Date().toISOString();
+      if (admin_notes) {
+        updatePayload.admin_notes = String(admin_notes).trim();
+      }
+    } else if (admin_notes) {
+      updatePayload.admin_notes = String(admin_notes).trim();
+    }
+
+    // 4. Atomic conditional update to prevent race conditions (only transition from non-verified state if verifying)
+    let query = client.from('donations').update(updatePayload).eq('id', id);
+
+    if (status === 'verified') {
+      query = query.neq('status', 'verified');
+    }
+
+    const { data, error } = await query.select().single();
 
     if (error) {
       console.error('Error updating donation status:', error);

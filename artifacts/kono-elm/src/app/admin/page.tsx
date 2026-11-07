@@ -90,7 +90,15 @@ interface Suggestion {
 
 interface DonationRecord {
   id: number;
-  transaction_hash: string;
+  transaction_hash: string | null;
+  payment_method?: string;
+  gateway_txn_id?: string | null;
+  gateway_reported_status?: string | null;
+  admin_verified_by?: string | null;
+  admin_verified_at?: string | null;
+  admin_notes?: string | null;
+  fee?: number;
+  net_amount?: number;
   currency: string;
   network: string;
   amount: number;
@@ -190,6 +198,9 @@ export default function AdminDashboard() {
   const [isLoadingDonationsList, setIsLoadingDonationsList] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'verified' | 'rejected'>('all');
   const [isUpdatingDonationStatus, setIsUpdatingDonationStatus] = useState<number | null>(null);
+  const [verifyingRecord, setVerifyingRecord] = useState<DonationRecord | null>(null);
+  const [adminVerificationNotes, setAdminVerificationNotes] = useState('');
+  const [adminVerifierName, setAdminVerifierName] = useState('');
 
   const fetchCategories = useCallback(async () => {
     const res = await fetch(`/api/admin/categories?lang=${lang}`);
@@ -402,21 +413,34 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleUpdateDonationStatus = async (id: number, status: 'verified' | 'rejected') => {
-    if (!confirm(t.admin_confirm_status_change)) return;
+  const handleUpdateDonationStatus = async (
+    id: number,
+    status: 'verified' | 'rejected',
+    notes?: string,
+    name?: string
+  ) => {
+    if (!notes && !confirm(t.admin_confirm_status_change)) return;
 
     setIsUpdatingDonationStatus(id);
     try {
       const res = await fetch('/api/admin/donations', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status })
+        body: JSON.stringify({
+          id,
+          status,
+          admin_notes: notes || undefined,
+          admin_name: name || undefined
+        })
       });
 
       if (res.ok) {
+        setVerifyingRecord(null);
+        setAdminVerificationNotes('');
         fetchDonationsList();
       } else {
-        alert('Failed to update status');
+        const err = await res.json();
+        alert('Failed to update status: ' + (err.error || ''));
       }
     } catch (e) {
       alert(t.admin_conn_error);
@@ -1641,32 +1665,74 @@ export default function AdminDashboard() {
                   <thead>
                     <tr className="border-b border-gray-200 bg-gray-50 text-gray-500 font-bold">
                       <th className="p-3">#</th>
+                      <th className="p-3">{lang === 'ar' ? 'الوسيلة' : 'Method'}</th>
                       <th className="p-3">{lang === 'ar' ? 'المبلغ' : 'Amount'}</th>
-                      <th className="p-3">{t.donate_tx_hash}</th>
-                      <th className="p-3">{lang === 'ar' ? 'الشبكة' : 'Network'}</th>
+                      <th className="p-3">{lang === 'ar' ? 'المعرف / الهاش' : 'ID / Hash'}</th>
+                      <th className="p-3">{lang === 'ar' ? 'إشعار البوابة' : 'Gateway Notice'}</th>
                       <th className="p-3">{lang === 'ar' ? 'المتبرع' : 'Donor'}</th>
                       <th className="p-3">{lang === 'ar' ? 'التاريخ' : 'Date'}</th>
                       <th className="p-3">{lang === 'ar' ? 'الحالة' : 'Status'}</th>
-                      <th className="p-3 text-center">{lang === 'ar' ? 'الإجراءات' : 'Actions'}</th>
+                      <th className="p-3 text-center">{lang === 'ar' ? 'الاعتماد الإداري' : 'Admin Actions'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {filteredDonations.map((d) => (
                       <tr key={d.id} className="hover:bg-gray-50/80 transition-colors">
                         <td className="p-3 font-mono text-gray-400">#{d.id}</td>
+                        <td className="p-3">
+                          {d.payment_method === 'paymentwings_card' ? (
+                            <span className="px-2 py-0.5 bg-blue-50 text-blue-800 border border-blue-200 rounded-md font-bold text-[10px] flex items-center gap-1 w-fit">
+                              💳 Visa / MC
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-md font-bold text-[10px] flex items-center gap-1 w-fit">
+                              🪙 USDT TRC20
+                            </span>
+                          )}
+                        </td>
                         <td className="p-3 font-bold text-primary-950">
                           ${d.amount} <span className="text-[10px] text-gray-500">{d.currency}</span>
                         </td>
                         <td className="p-3 max-w-[180px]">
-                          <div className="font-mono text-[11px] truncate dir-ltr text-left bg-gray-100 p-1.5 rounded border border-gray-200" title={d.transaction_hash}>
-                            {d.transaction_hash}
-                          </div>
+                          {d.gateway_txn_id ? (
+                            <div className="space-y-1">
+                              <div className="font-mono text-[10px] truncate dir-ltr text-left bg-gray-100 px-1.5 py-0.5 rounded border border-gray-200" title={d.gateway_txn_id}>
+                                {d.gateway_txn_id}
+                              </div>
+                              <a
+                                href={`https://app.paymentwings.com/transactions`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[9px] text-blue-600 hover:underline flex items-center gap-0.5"
+                              >
+                                <span>لوحة PaymentWings</span>
+                                <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            </div>
+                          ) : (
+                            <div className="font-mono text-[11px] truncate dir-ltr text-left bg-gray-100 p-1.5 rounded border border-gray-200" title={d.transaction_hash || ''}>
+                              {d.transaction_hash || '—'}
+                            </div>
+                          )}
                         </td>
-                        <td className="p-3 font-medium text-gray-600">{d.network}</td>
+                        <td className="p-3">
+                          {d.gateway_reported_status ? (
+                            <span className="px-2 py-0.5 bg-gray-100 text-gray-700 font-mono text-[10px] rounded border border-gray-200">
+                              {d.gateway_reported_status}
+                            </span>
+                          ) : (
+                            <span className="text-gray-400 text-[10px]">—</span>
+                          )}
+                        </td>
                         <td className="p-3">
                           <div className="font-bold text-gray-800">{d.donor_name || '—'}</div>
                           {d.donor_email && <div className="text-[10px] text-gray-400 truncate dir-ltr">{d.donor_email}</div>}
                           {d.donor_message && <div className="text-[10px] text-gray-500 italic mt-0.5 max-w-[150px] truncate">{d.donor_message}</div>}
+                          {d.admin_verified_by && (
+                            <div className="text-[9px] text-emerald-700 mt-1 font-medium">
+                              بواسطة: {d.admin_verified_by}
+                            </div>
+                          )}
                         </td>
                         <td className="p-3 text-gray-500 text-[11px]">
                           {new Date(d.created_at).toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US')}
@@ -1674,7 +1740,7 @@ export default function AdminDashboard() {
                         <td className="p-3">
                           {d.status === 'pending' && (
                             <span className="px-2 py-1 bg-amber-100 text-amber-800 rounded-full font-bold text-[10px]">
-                              {t.admin_status_pending}
+                              {lang === 'ar' ? 'بانتظار التحقق اليدوي' : 'Pending Manual Review'}
                             </span>
                           )}
                           {d.status === 'verified' && (
@@ -1689,16 +1755,16 @@ export default function AdminDashboard() {
                           )}
                         </td>
                         <td className="p-3 text-center">
-                          <div className="flex items-center justify-center gap-1">
+                          <div className="flex items-center justify-center gap-1.5">
                             {d.status !== 'verified' && (
                               <button
-                                onClick={() => handleUpdateDonationStatus(d.id, 'verified')}
+                                onClick={() => setVerifyingRecord(d)}
                                 disabled={isUpdatingDonationStatus === d.id}
-                                className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg text-[10px] font-bold hover:bg-emerald-700 transition-colors flex items-center gap-1"
-                                title={t.admin_mark_verified}
+                                className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-bold hover:bg-emerald-700 transition-colors flex items-center gap-1 shadow-sm"
+                                title="تحقق واعتماد بشري"
                               >
                                 <CheckCircle2 className="w-3 h-3" />
-                                <span>{t.admin_mark_verified}</span>
+                                <span>{lang === 'ar' ? 'اعتماد يدوي' : 'Verify'}</span>
                               </button>
                             )}
 
@@ -1706,7 +1772,7 @@ export default function AdminDashboard() {
                               <button
                                 onClick={() => handleUpdateDonationStatus(d.id, 'rejected')}
                                 disabled={isUpdatingDonationStatus === d.id}
-                                className="px-2.5 py-1 bg-red-100 text-red-700 hover:bg-red-200 rounded-lg text-[10px] font-bold transition-colors flex items-center gap-1"
+                                className="px-2 py-1.5 bg-red-100 text-red-700 hover:bg-red-200 rounded-lg text-[10px] font-bold transition-colors flex items-center gap-1"
                                 title={t.admin_mark_rejected}
                               >
                                 <XCircle className="w-3 h-3" />
@@ -1723,6 +1789,106 @@ export default function AdminDashboard() {
             )}
           </div>
         </section>
+      )}
+
+      {/* Admin Manual Verification Dialog Modal */}
+      {verifyingRecord && (
+        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-primary-950/70 backdrop-blur-sm animate-fadeIn" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-gold-300 overflow-hidden">
+            <div className="p-5 bg-gradient-to-r from-primary-950 to-primary-900 text-white flex justify-between items-center">
+              <div>
+                <h3 className="text-base font-bold text-gold-300">
+                  {lang === 'ar' ? 'الاعتماد اليدوي للتبرع' : 'Manual Admin Verification'}
+                </h3>
+                <p className="text-xs text-primary-200 mt-0.5">
+                  {lang === 'ar' ? `المعاملة #${verifyingRecord.id} بمبلغ $${verifyingRecord.amount}` : `Transaction #${verifyingRecord.id} for $${verifyingRecord.amount}`}
+                </p>
+              </div>
+              <button
+                onClick={() => setVerifyingRecord(null)}
+                className="p-1 text-primary-300 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1">
+                <p className="font-bold">
+                  {lang === 'ar' ? 'تأكيد وصول المبلغ فعلياً' : 'Confirm Actual Funds Receipt'}
+                </p>
+                <p className="text-[11px] text-amber-800 leading-relaxed">
+                  {lang === 'ar'
+                    ? 'يرجى مراجعة لوحة تحكم التاجر أو محفظة المكتبة والتأكد من تطابق المبلغ والعملة ورقم المعاملة قبل الاعتماد.'
+                    : 'Please inspect merchant dashboard or library wallet to verify actual funds receipt, amount, currency, and transaction ID.'}
+                </p>
+              </div>
+
+              {verifyingRecord.gateway_txn_id && (
+                <div className="p-2.5 bg-gray-50 rounded-xl border border-gray-200 text-xs">
+                  <span className="text-gray-400 block text-[10px] uppercase font-bold">PaymentWings Transaction ID</span>
+                  <span className="font-mono font-bold text-primary-950 text-[11px] break-all">{verifyingRecord.gateway_txn_id}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  {lang === 'ar' ? 'اسم المشرف المخول' : 'Admin Name'}
+                </label>
+                <input
+                  type="text"
+                  placeholder={lang === 'ar' ? 'مشرف المكتبة' : 'Library Administrator'}
+                  value={adminVerifierName}
+                  onChange={(e) => setAdminVerifierName(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs outline-none focus:ring-2 focus:ring-primary-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  {lang === 'ar' ? 'ملاحظات التدقيق الإداري' : 'Admin Audit Notes'}
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder={lang === 'ar' ? 'تمت المطابقة مع رصيد حساب التاجر بنجاح' : 'Matched successfully against merchant dashboard balance'}
+                  value={adminVerificationNotes}
+                  onChange={(e) => setAdminVerificationNotes(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs outline-none focus:ring-2 focus:ring-primary-500"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVerifyingRecord(null)}
+                  className="flex-1 py-2.5 bg-gray-100 text-gray-700 rounded-xl text-xs font-bold hover:bg-gray-200 transition-colors"
+                >
+                  {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isUpdatingDonationStatus === verifyingRecord.id}
+                  onClick={() =>
+                    handleUpdateDonationStatus(
+                      verifyingRecord.id,
+                      'verified',
+                      adminVerificationNotes || 'Manual Admin Verification',
+                      adminVerifierName || 'Authorized Admin'
+                    )
+                  }
+                  className="flex-1 py-2.5 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 transition-colors flex items-center justify-center gap-1 shadow-md disabled:opacity-50"
+                >
+                  {isUpdatingDonationStatus === verifyingRecord.id ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                  <span>{lang === 'ar' ? 'تأكيد واعتماد' : 'Confirm & Verify'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Preview Donation Modal */}

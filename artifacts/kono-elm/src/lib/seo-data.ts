@@ -15,7 +15,7 @@ export interface SeoBook {
   lang?: string;
   is_english_verified?: boolean;
   suffix?: string;
-}
+} 
 
 export interface Category {
   slug: string;
