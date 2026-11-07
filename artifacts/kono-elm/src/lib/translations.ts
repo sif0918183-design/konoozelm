@@ -86,6 +86,12 @@ export interface TranslationKeys {
   donate_page_meta_desc: string;
   donate_share_title: string;
   donate_share_text: string;
+  donate_method_crypto: string;
+  donate_method_card: string;
+  donate_card_min_notice: string;
+  donate_card_email_required: string;
+  donate_pay_with_card: string;
+  donate_proceed_checkout: string;
 
   // Admin Keys
   admin_title: string;
@@ -299,6 +305,12 @@ export const translations: Record<Language, TranslationKeys> = {
     donate_page_meta_desc: 'مساهمتك تمكننا من إتاحة آلاف الكتب والمخطوطات الإسلامية مجانًا للباحثين والقراء حول العالم.',
     donate_share_title: 'ادعم مكتبة الهدى الرقمية',
     donate_share_text: 'ساهم في دعم مكتبة الهدى واستمرار إتاحة الكتب والمخطوطات الإسلامية مجاناً للجميع.',
+    donate_method_crypto: 'تحويل مباشر بالعملات الرقمية (USDT TRC-20)',
+    donate_method_card: 'بطاقة بنكية (Visa / Mastercard)',
+    donate_card_min_notice: 'الحد الأدنى للتبرع بالبطاقة البنكية هو 5 دولارات.',
+    donate_card_email_required: 'البريد الإلكتروني إلزامي لتلقي إشعار التبرع بالبطاقة.',
+    donate_pay_with_card: 'الدفع الآمن بالبطاقة البنكية',
+    donate_proceed_checkout: 'الانتقال إلى صفحة الدفع الآمنة',
 
     // Admin Strings
     admin_title: 'لوحة تحكم مكتبة الهدى',
@@ -510,6 +522,12 @@ export const translations: Record<Language, TranslationKeys> = {
     donate_page_meta_desc: 'Your contribution enables us to provide thousands of Islamic books & manuscripts for free to researchers worldwide.',
     donate_share_title: 'Support Huda Library',
     donate_share_text: 'Support Huda Library in providing free access to Islamic books and manuscripts for everyone.',
+    donate_method_crypto: 'Direct Crypto (USDT TRC-20)',
+    donate_method_card: 'Credit / Debit Card (Visa / Mastercard)',
+    donate_card_min_notice: 'Minimum card donation is 5.00 USD.',
+    donate_card_email_required: 'Email is required for credit card donations.',
+    donate_pay_with_card: 'Secure Card Payment',
+    donate_proceed_checkout: 'Proceed to Secure Checkout',
 
     // Admin Strings
     admin_title: 'Huda Library Control Panel',
