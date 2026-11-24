@@ -98,11 +98,11 @@ export async function getAutomationSettings(): Promise<AutomationSettings> {
   return fromRow(data);
 }
 
-async function assertTableReady(): Promise<void> {
+async function requireAdminClient() {
   if (!supabaseAdmin) throw new Error('Service Role Key missing');
 
   const { error } = await supabaseAdmin.from('automation_settings').select('id').limit(1);
-  if (!error) return;
+  if (!error) return supabaseAdmin;
 
   if (isPermissionError(error)) {
     throw new Error(
@@ -119,7 +119,7 @@ export async function updateAutomationSettings(
   patch: AutomationSettingsPatch,
   updatedBy: string
 ): Promise<AutomationSettings> {
-  await assertTableReady();
+  const db = await requireAdminClient();
 
   const current = await getAutomationSettings();
 
@@ -139,7 +139,7 @@ export async function updateAutomationSettings(
     updated_by: updatedBy
   };
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await db
     .from('automation_settings')
     .upsert(row, { onConflict: 'id' })
     .select('*')
@@ -162,11 +162,11 @@ export interface AutomationRunReport {
 }
 
 export async function recordAutomationRun(report: AutomationRunReport): Promise<AutomationSettings> {
-  await assertTableReady();
+  const db = await requireAdminClient();
 
   const current = await getAutomationSettings();
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await db
     .from('automation_settings')
     .update({
       last_run_at: new Date().toISOString(),

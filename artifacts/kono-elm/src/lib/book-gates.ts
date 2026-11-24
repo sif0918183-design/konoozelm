@@ -46,6 +46,10 @@ const FOREIGN_LANGUAGE_TOKENS = new Set([
   'hindi', 'sin', 'sinhala', 'tha', 'thai', 'vie', 'vietnamese', 'may',
   'grc', 'gre', 'ell', 'el', 'slk', 'slo', 'ces', 'cze', 'hun', 'ron', 'bul',
   'hrv', 'srp', 'mkd', 'lav', 'lit', 'est', 'glg', 'cat', 'eus', 'baq',
+  // Languages that used to slip through the English gate: archive.org metadata
+  // often declares "English" for a translation into one of these.
+  'dv', 'div', 'dhivehi', 'divehi', 'hau', 'hausa', 'dzo', 'dzongkha', 'nep', 'nepali',
+  'guj', 'gujarati', 'kan', 'kannada', 'mar', 'marathi', 'ori', 'oriya', 'snd', 'sindhi',
 ]);
 
 const ARABIC_SCRIPT = /[\u0600-\u06FF]/;
@@ -92,6 +96,17 @@ const FOREIGN_CONTENT_MARKERS = [
   /\bhindi\b/i,
   /\bmalay\b/i,
   /\bamharic\b/i,
+  /\bdhivehi\b/i,
+  /\bdivehi\b/i,
+  /\bmaldivian\b/i,
+  /\bthaana\b/i,
+  /\bhausa\b/i,
+  /\bdzongkha\b/i,
+  /\bnepali\b/i,
+  /\bgujarati\b/i,
+  /\bkannada\b/i,
+  /\bmarathi\b/i,
+  /\bsindhi\b/i,
   /باللغة\s*(الإنجليزية|الانجليزية|الفرنسية|الألمانية|التركية|الأوردية|الاوردية|الفارسية|الإندونيسية|الاندونيسية|البنجالية|الملايوية|الهندية)/,
   /ب(الإنجليزية|الانجليزية|الفرنسية|الألمانية|التركية|الأوردية|الاوردية|الفارسية|الإندونيسية|البنجالية)/,
 ];
@@ -304,4 +319,100 @@ export function isCompleteCopy(book: GateInput, options: CompletenessOptions = {
   }
 
   return { complete: true, code: 'ok' };
+}
+
+const ISLAMIC_KEYWORDS = [
+  'islam', 'quran', 'hadith', 'sunnah', 'prophet', 'allah', 'muslim',
+  'sharia', 'fiqh', 'tafsir', 'seerah', 'iman', 'aqeedah'
+];
+
+/** Bonus applied when the item is already stored as verified in the database. */
+export const VERIFIED_BONUS = 10;
+
+/**
+ * Relevance score for English candidates (0..7). This is the dashboard's
+ * original English heuristic: declared English +1, Islamic topic +5, Latin
+ * title +1. It ranks candidates; it never proves the language — that is
+ * `evaluateLanguage` plus `englishTextVerdict`.
+ */
+export function englishConfidence(book: GateInput): number {
+  const haystack = `${asText(book.title)} ${asText(book.description)}`.toLowerCase();
+  const declared = asText(book.language).toLowerCase();
+
+  let score = 0;
+  if (ENGLISH_TOKENS.has(declared) || declared.includes('eng')) score += 1;
+  if (ISLAMIC_KEYWORDS.some((keyword) => haystack.includes(keyword))) score += 5;
+  if (LATIN_SCRIPT.test(asText(book.title))) score += 1;
+  return score;
+}
+
+export function confidenceLevel(score: number): 'high' | 'medium' | 'low' {
+  if (score >= VERIFIED_BONUS) return 'high';
+  if (score >= 6) return 'medium';
+  return 'low';
+}
+
+/** Below this Latin-letter share the text is clearly not English. */
+export const OCR_REJECT_RATIO = 0.15;
+/** At or above this share the text is English enough to mark the book verified. */
+export const OCR_VERIFY_RATIO = 0.5;
+
+const LATIN_LETTERS = /[A-Za-z\u00C0-\u024F]/g;
+// Greek, Cyrillic, Hebrew, Arabic, Thaana, Indic, Thai, Georgian, CJK, Hangul.
+const NON_LATIN_LETTERS =
+  /[\u0370-\u052F\u0590-\u08FF\u0900-\u0DFF\u0E00-\u0E7F\u10A0-\u10FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/g;
+
+export interface TextVerdict {
+  latinRatio: number;
+  /** Share of words that are common English function words. */
+  stopwordRatio: number;
+  letters: number;
+  /** False only when the sample is clearly not English. */
+  english: boolean;
+  /** True when the sample is English enough to store `is_english_verified`. */
+  verified: boolean;
+}
+
+// OCR of a non-Latin script often comes out as meaningless ASCII, so a Latin
+// letter share alone would mark it verified. Real prose is full of these.
+const ENGLISH_STOPWORDS = new Set([
+  'the', 'and', 'of', 'in', 'to', 'is', 'that', 'for', 'with', 'was', 'this',
+  'not', 'are', 'from', 'his', 'by', 'as', 'at', 'be', 'on', 'it', 'which'
+]);
+const MIN_OCR_WORDS = 50;
+const MIN_STOPWORD_RATIO = 0.04;
+const MIN_DISTINCT_STOPWORDS = 3;
+
+/**
+ * Content check on a sample of the item's OCR text. Metadata says "English" for
+ * plenty of translations into other languages, so a verified flag without text
+ * evidence is meaningless.
+ */
+export function englishTextVerdict(sample: string): TextVerdict {
+  // Script ranges instead of \p{L}: the project's TS target predates the `u` flag.
+  const latin = (sample.match(LATIN_LETTERS) || []).length;
+  const other = (sample.match(NON_LATIN_LETTERS) || []).length;
+  const letters = latin + other;
+
+  const words = sample.toLowerCase().match(/[a-z]{2,}/g) || [];
+  const hits = words.filter((word) => ENGLISH_STOPWORDS.has(word));
+  const stopwordRatio = words.length > 0 ? hits.length / words.length : 0;
+  const distinctStopwords = new Set(hits).size;
+
+  if (letters < 50) {
+    return { latinRatio: 0, stopwordRatio, letters, english: true, verified: false };
+  }
+
+  const latinRatio = latin / letters;
+  return {
+    latinRatio,
+    stopwordRatio,
+    letters,
+    english: latinRatio >= OCR_REJECT_RATIO,
+    verified:
+      latinRatio >= OCR_VERIFY_RATIO &&
+      words.length >= MIN_OCR_WORDS &&
+      stopwordRatio >= MIN_STOPWORD_RATIO &&
+      distinctStopwords >= MIN_DISTINCT_STOPWORDS
+  };
 }

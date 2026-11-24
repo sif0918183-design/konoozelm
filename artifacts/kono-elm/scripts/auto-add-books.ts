@@ -861,6 +861,7 @@ async function sweep(): Promise<void> {
 
 const REASON_LABELS: Record<string, string> = {
   'language-mismatch': 'لغة لا تطابق النسخة',
+  'language-mismatch-ocr': 'نص الكتاب ليس بالإنجليزية',
   'foreign-language-title': 'عنوان بلغة أخرى',
   'unknown-language': 'لغة غير معروفة',
   'explicitly-incomplete': 'نسخة ناقصة صريحة',

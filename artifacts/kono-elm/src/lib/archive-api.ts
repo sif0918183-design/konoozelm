@@ -212,6 +212,27 @@ export async function searchBooks(
   };
 }
 
+const OCR_SAMPLE_BYTES = 60000;
+
+/**
+ * First bytes of an item's OCR text. Used to check the actual language of a
+ * book: archive.org metadata declares "English" for many translations.
+ */
+export async function fetchOcrSample(ocrUrl: string, maxBytes = OCR_SAMPLE_BYTES): Promise<string | null> {
+  try {
+    const response = await fetch(ocrUrl, {
+      headers: { Range: `bytes=0-${maxBytes - 1}` },
+      signal: AbortSignal.timeout(20000)
+    });
+    if (!response.ok && response.status !== 206) return null;
+    const text = await response.text();
+    return text.slice(0, maxBytes);
+  } catch (error) {
+    console.warn('Error fetching OCR sample:', error);
+    return null;
+  }
+}
+
 /**
  * Get all PDF files for a book
  */
@@ -312,6 +333,8 @@ export interface BookMetadata {
   language: string;
   imagecount?: number;
   files: BookFile[];
+  /** Link to the item's OCR text, when archive.org produced one. */
+  ocrUrl?: string;
 }
 
 /**
@@ -344,6 +367,7 @@ export async function getBookMetadata(identifier: string): Promise<BookMetadata 
       }));
 
     const rawImageCount = Number(metadata.imagecount);
+    const ocrFile = files.find((file: any) => file.name && file.name.toLowerCase().endsWith('_djvu.txt'));
 
     return {
       identifier,
@@ -352,7 +376,10 @@ export async function getBookMetadata(identifier: string): Promise<BookMetadata 
       description: normalizeField(metadata.description),
       language: normalizeField(metadata.language),
       imagecount: Number.isFinite(rawImageCount) && rawImageCount > 0 ? rawImageCount : undefined,
-      files: pdfFiles
+      files: pdfFiles,
+      ocrUrl: ocrFile
+        ? `https://archive.org/download/${identifier}/${encodeURIComponent(ocrFile.name)}`
+        : undefined
     };
   } catch (error) {
     console.error('Error getting book metadata:', error);

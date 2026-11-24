@@ -1,16 +1,18 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { checkAuth } from '@/lib/admin-auth';
-import { getBookMetadata } from '@/lib/archive-api';
+import { fetchOcrSample, getBookMetadata } from '@/lib/archive-api';
 import { resolveSeoContent } from '@/lib/seo-content';
 import { saveSeoBook } from '@/lib/seo-data';
 import { supabaseAdmin } from '@/lib/supabase';
 import {
   completenessMode,
+  englishTextVerdict,
   evaluateLanguage,
   isCompleteCopy,
   minBookPages,
-  type LibraryLang
+  type LibraryLang,
+  type TextVerdict
 } from '@/lib/book-gates';
 import { slugify } from '@/lib/utils';
 
@@ -135,6 +137,25 @@ export async function POST(request: Request) {
           continue;
         }
 
+        // Metadata alone cannot prove the language: a Dhivehi or Urdu
+        // translation often declares "English". Reject only on clear evidence.
+        let ocrVerdict: TextVerdict | null = null;
+        if (language === 'en' && meta.ocrUrl) {
+          const sample = await fetchOcrSample(meta.ocrUrl);
+          if (sample) {
+            ocrVerdict = englishTextVerdict(sample);
+            if (!ocrVerdict.english) {
+              results.push({
+                id,
+                status: 'skipped',
+                reason: 'language-mismatch-ocr',
+                message: `OCR text is not English (${Math.round(ocrVerdict.latinRatio * 100)}% Latin letters)`
+              });
+              continue;
+            }
+          }
+        }
+
         const { data: existingRows } = await supabaseAdmin
           .from('seo_books')
           .select('archive_id, lang, category_slug')
@@ -204,7 +225,11 @@ export async function POST(request: Request) {
           seoTitle: seoContent.seoTitle,
           parts_count: partsCount,
           lang: language,
-          is_english_verified: language === 'en' && /eng|english/i.test(meta.language) && hasLatinDominance(seoContent.title)
+          is_english_verified:
+            language === 'en' &&
+            /eng|english/i.test(meta.language) &&
+            hasLatinDominance(seoContent.title) &&
+            ocrVerdict?.verified === true
         };
 
         let saveError: any = null;

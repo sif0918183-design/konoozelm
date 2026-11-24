@@ -7,10 +7,14 @@
 
 import {
   completenessMode,
+  confidenceLevel,
+  englishConfidence,
+  englishTextVerdict,
   evaluateLanguage,
   isCompleteCopy,
   isLikelyPart,
-  minBookPages
+  minBookPages,
+  VERIFIED_BONUS
 } from '../src/lib/book-gates';
 
 let failures = 0;
@@ -220,6 +224,90 @@ check(
 check(
   'isLikelyPart ignores a complete set',
   Boolean(isLikelyPart('تفسير الطبري - المجموعة الكاملة', '')),
+  false
+);
+
+console.log(`\n${checks - failures}/${checks} checks passed`);
+if (failures > 0) process.exit(1);
+
+// --- English confidence score (restored dashboard heuristic) ---------------
+const quranItem = {
+  title: 'The Noble Quran - English Translation',
+  description: 'A translation of the meanings of the Quran',
+  language: 'eng'
+};
+check('English score: declared + Islamic + Latin = 7', englishConfidence(quranItem), 7);
+check(
+  'English score: no Islamic keyword loses 5',
+  englishConfidence({ title: 'Arabic Grammar Primer', language: 'eng' }),
+  2
+);
+check(
+  'English score: undeclared language loses 1',
+  englishConfidence({ title: 'The Quran', description: 'Quran' }),
+  6
+);
+check(
+  'English score: verified bonus lifts the item to high',
+  confidenceLevel(englishConfidence(quranItem) + VERIFIED_BONUS),
+  'high'
+);
+check('English score: text-only match is medium', confidenceLevel(7), 'medium');
+check('English score: weak match is low', confidenceLevel(2), 'low');
+check(
+  'English score: empty item is low',
+  confidenceLevel(englishConfidence({})),
+  'low'
+);
+
+// --- OCR content verdict ---------------------------------------------------
+const englishSample = (
+  'In the name of Allah, the Most Gracious, the Most Merciful. All praise is due to Allah, ' +
+  'the Lord of the worlds, and it is He who guides us to the straight path. This translation ' +
+  'of the meanings of the Quran was prepared for readers who do not know Arabic, and it is ' +
+  'accompanied by notes from the scholars of tafsir. The book is divided into chapters, each ' +
+  'of which begins with a short introduction that explains the occasion of revelation. '
+).repeat(6);
+const thaanaSample = 'އިންނަލްޙަމްދު ލިއްލާހި ރައްބިލްޢާލަމީން '.repeat(20);
+const mixedSample = ('The Quran is the word of Allah. ' + 'بسم الله الرحمن الرحيم ').repeat(20);
+
+check('OCR: English text is verified', englishTextVerdict(englishSample).verified, true);
+check('OCR: English text is not rejected', englishTextVerdict(englishSample).english, true);
+check('OCR: Thaana text is rejected', englishTextVerdict(thaanaSample).english, false);
+check('OCR: Thaana text is not verified', englishTextVerdict(thaanaSample).verified, false);
+check('OCR: mixed English/Arabic is accepted', englishTextVerdict(mixedSample).english, true);
+check('OCR: empty sample never verifies', englishTextVerdict('').verified, false);
+
+// OCR of a Thaana scan came out as meaningless ASCII; a Latin share alone must
+// not mark such a book verified.
+const junkAsciiSample = "O X J°j o»£ 0*0 o t s t o s s s * y y y s' y s' o s' y \\ c o y s' Si sJO is y 'y*isyi» y< Syt SJ y) S isjoy~is \\s'y<S\\ si <S^y* y S* * y s' 'y".repeat(8);
+check('OCR: ASCII junk is not rejected', englishTextVerdict(junkAsciiSample).english, true);
+check('OCR: ASCII junk is never verified', englishTextVerdict(junkAsciiSample).verified, false);
+
+// --- Dhivehi regression (found in a live run) ------------------------------
+const dhivehiItem = {
+  title: 'Quran In Dhivehi Sura 13 Koran Quran Pdf Mushaf Translated Translation Into Language',
+  description: '',
+  language: 'English'
+};
+check(
+  'English edition rejects a Dhivehi title even when metadata says English',
+  evaluateLanguage(dhivehiItem, 'en').ok,
+  false
+);
+check(
+  'English edition rejects dv/dhivehi metadata',
+  evaluateLanguage({ title: 'Quran 13', language: 'dv' }, 'en').ok,
+  false
+);
+check(
+  'English edition still accepts a bilingual Quran title',
+  evaluateLanguage({ title: 'The Noble Quran: Arabic text with English translation', language: 'eng' }, 'en').ok,
+  true
+);
+check(
+  'Arabic edition still rejects Hausa metadata',
+  evaluateLanguage({ title: 'Quran Hausa', language: 'Hausa' }, 'ar').ok,
   false
 );
 

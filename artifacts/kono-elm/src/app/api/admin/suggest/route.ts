@@ -2,7 +2,16 @@ import { NextResponse } from 'next/server';
 import { checkAuth } from '@/lib/admin-auth';
 import { searchBooks } from '@/lib/archive-api';
 import { supabase } from '@/lib/supabase';
-import { completenessMode, evaluateLanguage, isCompleteCopy, minBookPages, type LibraryLang } from '@/lib/book-gates';
+import {
+  completenessMode,
+  confidenceLevel,
+  englishConfidence,
+  evaluateLanguage,
+  isCompleteCopy,
+  minBookPages,
+  VERIFIED_BONUS,
+  type LibraryLang
+} from '@/lib/book-gates';
 
 const MAX_ROWS = 2000;
 const DEFAULT_ROWS = { ar: 600, en: 2000 } as const;
@@ -20,26 +29,6 @@ function safeString(val: any): string {
     }
   }
   return String(val);
-}
-
-/**
- * Relevance/confidence score used by the English tab filters.
- * Language correctness itself is enforced by `evaluateLanguage`.
- */
-function confidenceScore(book: any): number {
-  let score = 2;
-  const haystack = `${safeString(book.title)} ${safeString(book.description)}`.toLowerCase();
-
-  const islamicKeywords = [
-    'islam', 'quran', 'hadith', 'sunnah', 'prophet', 'allah', 'muslim',
-    'sharia', 'fiqh', 'tafsir', 'seerah', 'iman', 'aqeedah'
-  ];
-  if (islamicKeywords.some((kw) => haystack.includes(kw))) score += 5;
-
-  const declared = safeString(book.language).toLowerCase();
-  if (declared.includes('eng') || declared.includes('english')) score += 3;
-
-  return score;
 }
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
@@ -178,8 +167,17 @@ export async function POST(request: Request) {
       for (const row of feedback || []) feedbackMap.set(row.archive_id, row.status);
     }
 
-    const suggestions = approved.map((book) => {
-      const score = confidenceScore(book);
+    const scoreOf = (book: any) =>
+      englishConfidence(book) + (verifiedMap.get(book.identifier) ? VERIFIED_BONUS : 0);
+
+    // English candidates are ranked best-first so verified and high-signal items
+    // come before archive.org's own order.
+    const ordered = language === 'en'
+      ? [...approved].sort((a, b) => scoreOf(b) - scoreOf(a))
+      : approved;
+
+    const suggestions = ordered.map((book) => {
+      const score = scoreOf(book);
 
       return {
         id: book.identifier,
@@ -191,7 +189,7 @@ export async function POST(request: Request) {
         firstPageImageUrl: book.firstPageImageUrl,
         relevance_score: score,
         score,
-        confidenceLevel: score >= 10 ? 'high' : score >= 6 ? 'medium' : 'low',
+        confidenceLevel: confidenceLevel(score),
         isDoubtful: false,
         isExisting: sectionExisting.has(book.identifier),
         isExistingElsewhere: elsewhereExisting.has(book.identifier),
