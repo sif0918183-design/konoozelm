@@ -18,7 +18,7 @@ import {
   VERIFIED_BONUS
 } from '../src/lib/book-gates';
 import { cleanBookTitle } from '../src/lib/utils';
-import { categorySearchTerm, sectionRequirementMatches } from '../src/lib/category-queries';
+import { categorySearchTerm, categorySearchTerms, sectionRequirementMatches } from '../src/lib/category-queries';
 
 let failures = 0;
 let checks = 0;
@@ -278,6 +278,21 @@ check('cleanBookTitle can return empty so the caller falls back', cleanBookTitle
 check('a measured section uses its override', categorySearchTerm('arabic-language', 'Arabic Language'), 'Arabic grammar Quran');
 check('an unmeasured section keeps its title', categorySearchTerm('islamic-ethics', 'Islamic Ethics'), 'Islamic Ethics');
 check('a missing slug falls back to the title', categorySearchTerm(undefined, 'Quran Translation'), 'Quran Translation');
+check(
+  'a thin section gets several queries, primary first',
+  categorySearchTerms('adhkar-supplications', 'Adhkar & Supplications').join('|'),
+  'adhkar|dua|supplications|azkar|hisnul muslim'
+);
+check(
+  'the first query matches the single-query helper',
+  categorySearchTerms('general-fiqh', 'General Fiqh')[0],
+  categorySearchTerm('general-fiqh', 'General Fiqh')
+);
+check(
+  'an unlisted section searches its title once',
+  categorySearchTerms('islamic-history', 'Islamic History').join('|'),
+  'Islamic History'
+);
 
 // --- section requirements: a named section only takes matching books ---
 check(

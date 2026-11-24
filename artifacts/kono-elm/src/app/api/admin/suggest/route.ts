@@ -41,8 +41,12 @@ export async function POST(request: Request) {
     const language: LibraryLang = lang === 'en' ? 'en' : 'ar';
     const page = clampInt(body.page, 1, 200, 1);
     const pageSize = clampInt(body.rows, 1, MAX_ROWS, DEFAULT_ROWS[language]);
-    // A section whose title is a poor archive.org query gets a measured one.
-    const searchTerm = (query || categorySearchTerm(categorySlug, category)).toString();
+    // Both clients send the category title as a default, so an incoming query
+    // only counts when the admin actually typed something else.
+    const typedQuery = typeof query === 'string' && query.trim() && query.trim() !== String(category).trim()
+      ? query.trim()
+      : '';
+    const searchTerm = (typedQuery || categorySearchTerm(categorySlug, category)).toString();
 
     const searchResult = await searchBooks(searchTerm, page, pageSize, { language });
     const totalFetched = searchResult.books.length;

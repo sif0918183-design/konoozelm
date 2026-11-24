@@ -38,9 +38,11 @@ import {
   completenessMode,
   evaluateLanguage,
   isCompleteCopy,
+  isIslamicTopic,
   minBookPages,
   type LibraryLang
 } from '../src/lib/book-gates';
+import { categorySearchTerms, sectionRequirementMatches } from '../src/lib/category-queries';
 
 interface Category {
   slug: string;
@@ -61,7 +63,7 @@ interface Suggestion {
 
 interface SuggestResponse {
   suggestions: Suggestion[];
-  stats?: { totalResults?: number; page?: number; hasMore?: boolean };
+  stats?: { totalResults?: number; totalFetched?: number; page?: number; hasMore?: boolean };
 }
 
 interface BulkResult {
@@ -89,6 +91,8 @@ interface SectionState {
   emptyScans: number;
   exhausted?: boolean;
   exhaustedAt?: string;
+  /** Archive.org's own result count for this section's queries, when reported. */
+  archiveResults?: number;
   details: SectionDetail[];
   completedAt?: string;
   lastScanAt?: string;
@@ -434,6 +438,8 @@ interface ArchiveMeta {
   language: string;
   imagecount?: number;
   fileCount: number;
+  author?: string;
+  subjects?: string[];
 }
 
 async function archiveMetadata(id: string): Promise<ArchiveMeta | null> {
@@ -450,12 +456,20 @@ async function archiveMetadata(id: string): Promise<ArchiveMeta | null> {
     const files: any[] = Array.isArray(data.files) ? data.files : [];
     const imagecount = Number(metadata.imagecount);
 
+    const subjects = Array.isArray(metadata.subject)
+      ? metadata.subject.filter(Boolean).map(String)
+      : metadata.subject
+        ? [String(metadata.subject)]
+        : undefined;
+
     return {
       title: String(metadata.title || ''),
       description: String(metadata.description || ''),
       language: String(metadata.language || ''),
       imagecount: Number.isFinite(imagecount) && imagecount > 0 ? imagecount : undefined,
-      fileCount: files.filter((file) => file && file.name && file.source !== 'metadata').length
+      fileCount: files.filter((file) => file && file.name && file.source !== 'metadata').length,
+      author: metadata.creator ? String(metadata.creator) : undefined,
+      subjects
     };
   } catch {
     return null;
@@ -519,6 +533,15 @@ async function preflight(
   });
   if (!completeness.complete) {
     return { ok: false, reason: `${completeness.code}:${completeness.detail || ''}` };
+  }
+
+  // The server applies these gates too, but a deployed build may be older than
+  // this script, so the run enforces them itself.
+  if (!isIslamicTopic({ title: candidate.title, description: candidate.description, subjects: meta.subjects }).relevant) {
+    return { ok: false, reason: 'irrelevant-topic' };
+  }
+  if (!sectionRequirementMatches(categorySlug, { title: candidate.title, author: meta.author, subjects: meta.subjects })) {
+    return { ok: false, reason: 'off-section' };
   }
 
   const existing = await existingBookRow(suggestion.id);
@@ -629,19 +652,37 @@ async function fillSection(
 ): Promise<number> {
   const key = `${lang}:${category.slug}`;
   const tried = new Set<string>(sectionState.details.map((detail) => detail.id));
+  // One query per section caps the pool at whatever that phrase happens to
+  // match; several short queries are merged so a thin section keeps a backlog.
+  const terms = categorySearchTerms(category.slug, category.title);
+  let termIndex = 0;
   let page = 1;
   let added = 0;
   let rejectedBatches = 0;
   let sawCandidates = false;
+  const countedTerms = new Set<string>();
+  if (terms.length > 1) {
+    log(`  · ${terms.length} queries: ${terms.map((term) => `"${term}"`).join(', ')}`);
+  }
 
   const countsBefore = await categoryCounts(lang);
 
-  while (added < remaining && page <= config.maxSearchPages) {
+  while (added < remaining && termIndex < terms.length && page <= config.maxSearchPages) {
     await stopRequested();
     if (budgetReached()) break;
 
-    const response = await suggest(lang, category, page);
+    const term = terms[termIndex];
+    const response = await suggest(lang, category, page, term);
     sectionState.lastScanAt = nowIso();
+    if (page === 1 && !countedTerms.has(term)) {
+      // Page 1 is re-requested after every batch, so the pool is counted once.
+      countedTerms.add(term);
+      const found = response.stats?.totalResults ?? response.stats?.totalFetched;
+      if (typeof found === 'number' && found > 0) {
+        sectionState.archiveResults = (sectionState.archiveResults || 0) + found;
+      }
+      log(`  · "${term}" -> ${typeof found === 'number' ? found : '?'} result(s) on archive.org`);
+    }
 
     const pool = (response.suggestions || []).filter((suggestion) => {
       if (!suggestion.id || tried.has(suggestion.id)) return false;
@@ -656,7 +697,10 @@ async function fillSection(
         page++;
         continue;
       }
-      break;
+      termIndex++;
+      page = 1;
+      rejectedBatches = 0;
+      continue;
     }
 
     sawCandidates = true;
@@ -689,7 +733,11 @@ async function fillSection(
     }
 
     if (accepted.length === 0) {
-      if (++rejectedBatches > config.maxSearchPages) break;
+      if (++rejectedBatches > config.maxSearchPages) {
+        termIndex++;
+        page = 1;
+        rejectedBatches = 0;
+      }
       continue;
     }
     rejectedBatches = 0;
@@ -928,11 +976,12 @@ async function writeReport(state: RunState): Promise<void> {
   const exhausted = entries.filter(([, section]) => section.exhausted).map(([key]) => key);
 
   const summary = [
-    '| Section | Added | Skipped | Failed | Fallback | Exhausted | IDs |',
-    '| --- | --- | --- | --- | --- | --- | --- |',
+    '| Section | Added | Skipped | Failed | Fallback | Pool | Exhausted | IDs |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ...entries.map(([key, section]) =>
       `| ${key} | ${section.added} | ${section.skipped} | ${section.failed} | ` +
-      `${section.fallbackIds.length} | ${section.exhausted ? 'yes' : '-'} | ${section.ids.join(', ') || '-'} |`
+      `${section.fallbackIds.length} | ${section.archiveResults || '-'} | ${section.exhausted ? 'yes' : '-'} | ` +
+      `${section.ids.join(', ') || '-'} |`
     )
   ];
 

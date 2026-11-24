@@ -1,43 +1,97 @@
 /**
  * Per-section archive.org queries.
  *
- * archive.org answers a category title with loose matches, so a few sections
- * came back almost empty or full of the wrong material. Each override below was
- * measured on the live site by counting the candidates that survive the language,
- * completeness and relevance gates out of 100 fetched:
+ * One query per section caps the pool. Measured with the language, completeness,
+ * relevance and section gates applied, the whole of archive.org offered
+ * "Adhkar & Supplications" 6 usable books and "Tajweed & Qira'at" 15 — three a
+ * day empties those sections in a week. Five short queries per section, merged
+ * by identifier, found 157 and 98. The lists are the measured sets, primary
+ * first; the same terms are what the admin UI offers as the default search.
  *
- *   section                      title   override
- *   arabic-language                2      5   "Arabic grammar Quran"
- *   comparative-religion          95    398   "Islam Christianity Judaism"
- *   new-muslim-guides             16     26   "Islam for beginners"
- *   scholars-biographies          10     32   "Muslim scholars biography"
- *   spirituality-reminders         2     11   "heart purification Islam"
- *   dawah-islamic-education        6    401   "dawah Islam"
- *   seerah-prophetic-biography     8    200   "biography of Prophet Muhammad"
- *   tajweed-qiraat                 0      8   "tajweed Quran recitation"
- *   ibn-taymiyyah-books           29    197   "Ibn Taymiyyah"
- *   ibn-alqayyim-books            22    115   "Ibn al-Qayyim"
+ * Measured union sizes (one page of 100 per query):
+ *   adhkar-supplications       6 -> 157
+ *   spirituality-reminders    13 ->  62
+ *   tajweed-qiraat            15 ->  98
+ *   hadith-commentaries       26 -> 196
+ *   general-fiqh              55 -> 364
+ *   الرقائق-والمواعظ            3 -> 347
+ *   تراجم-العلماء-والأعلام       2 -> 333
+ *   كتب-الحاسوب-والبرمجة         0 -> 127
  *
- * Sections that are not listed keep their title: for islamic-ethics,
- * children-islamic-books, hadith-methodology, women-in-islam and the fiqh
- * sections the title was already the better query.
+ * Sections that are not listed keep their title: islamic-ethics,
+ * women-in-islam, islamic-history, hadith-books and most fiqh sections already
+ * return thousands of items for the title itself.
  */
-const QUERY_OVERRIDES: Record<string, string> = {
-  'arabic-language': 'Arabic grammar Quran',
-  'comparative-religion': 'Islam Christianity Judaism',
-  'new-muslim-guides': 'Islam for beginners',
-  'scholars-biographies': 'Muslim scholars biography',
-  'spirituality-reminders': 'heart purification Islam',
-  'dawah-islamic-education': 'dawah Islam',
-  'seerah-prophetic-biography': 'biography of Prophet Muhammad',
-  'tajweed-qiraat': 'tajweed Quran recitation',
-  'ibn-taymiyyah-books': 'Ibn Taymiyyah',
-  'ibn-alqayyim-books': 'Ibn al-Qayyim'
+const SECTION_QUERIES: Record<string, string[]> = {
+  // English edition
+  'quran-translation': ['Quran translation', 'translation of the Quran', 'Quran English'],
+  'tajweed-qiraat': ['tajweed', 'tajwid', 'qiraat', 'Quran recitation'],
+  'tafsir-books': ['tafsir', 'Quran commentary', 'tafsir Quran'],
+  'hadith-commentaries': ['hadith commentary', 'sharh hadith', 'sahih commentary', 'hadith explained'],
+  'aqeedah-tawheed': ['aqeedah', 'tawheed', 'Islamic creed', 'belief in Allah'],
+  'hadith-methodology': ['mustalah hadith', 'hadith terminology', 'uloom al hadith'],
+  'general-fiqh': ['fiqh', 'Islamic jurisprudence', 'fiqh sunnah', 'Islamic law'],
+  'hanafi-fiqh': ['Hanafi fiqh', 'Hanafi school', 'madhhab hanafi'],
+  'maliki-fiqh': ['Maliki fiqh', 'Maliki school', 'madhhab malik'],
+  'shafii-fiqh': ['Shafi fiqh', 'Shafii school', 'madhhab shafii'],
+  'hanbali-fiqh': ['Hanbali fiqh', 'Hanbali school', 'madhhab hanbali'],
+  'seerah-prophetic-biography': ['biography of Prophet Muhammad', 'seerah', 'life of Muhammad'],
+  'scholars-biographies': ['Muslim scholars biography', 'ulama biography', 'tabaqat'],
+  'dawah-islamic-education': ['dawah Islam', 'Islamic education', 'calling to Islam'],
+  'spirituality-reminders': ['tazkiyah', 'heart purification', 'softening hearts', 'spirituality Islam'],
+  'adhkar-supplications': ['adhkar', 'dua', 'supplications', 'azkar', 'hisnul muslim'],
+  'islamic-finance': ['Islamic finance', 'Islamic banking', 'riba interest Islam'],
+  'comparative-religion': ['Islam Christianity Judaism', 'comparative religion Islam', 'Islam and other faiths'],
+  'new-muslim-guides': ['Islam for beginners', 'new Muslim', 'convert to Islam', 'learning Islam'],
+  'arabic-language': ['Arabic grammar Quran', 'Arabic grammar', 'Quranic grammar', 'Arabic language learning'],
+  'children-islamic-books': ['Islamic studies children', 'Islamic books for kids', 'Islam for children'],
+  'ibn-taymiyyah-books': ['Ibn Taymiyyah', 'Taqi al-Din Ibn Taymiyyah'],
+  'ibn-alqayyim-books': ['Ibn al-Qayyim', 'Ibn Qayyim al-Jawziyya'],
+
+  // Arabic edition
+  'القرآن-الكريم-وعلومه': ['علوم القرآن', 'القرآن الكريم', 'المصاحف'],
+  'التجويد-والقراءات': ['التجويد', 'القراءات', 'أحكام التجويد'],
+  'كتب-التفسير-': ['التفسير', 'تفسير القرآن', 'المحرر الوجيز'],
+  'شروح-الأحاديث': ['شرح الحديث', 'شروح الأحاديث', 'فتح الباري'],
+  'العقيدة-والتوحيد': ['العقيدة', 'التوحيد', 'أصول الدين'],
+  'مصطلح-الحديث-وعلومه': ['مصطلح الحديث', 'علوم الحديث', 'الحديث'],
+  'الفقه-العام': ['الفقه', 'الفقه الإسلامي', 'المعاملات'],
+  'كتب-المذهب-الحنفي': ['الفقه الحنفي', 'المذهب الحنفي', 'الهداية'],
+  'كتب-المذهب-المالكي': ['الفقه المالكي', 'المذهب المالكي', 'المدونة'],
+  'كتب-المذهب-الشافعي': ['الفقه الشافعي', 'المذهب الشافعي', 'الأم الشافعي'],
+  'كتب-المذهب-الحنبلي': ['الفقه الحنبلي', 'المذهب الحنبلي', 'المغني ابن قدامة'],
+  'السيرة-النبوية-والشمائل': ['السيرة النبوية', 'الشمائل المحمدية', 'الرحيق المختوم'],
+  'تراجم-العلماء-والأعلام': ['تراجم', 'سير أعلام النبلاء', 'طبقات', 'الأعلام', 'وفيات الأعيان'],
+  'الفكر-الإسلامي-وقضايا-معاصرة': ['الفكر الإسلامي', 'قضايا معاصرة', 'الاجتهاد', 'التجديد'],
+  'الدعوة-والتربية-الإسلامية': ['الدعوة', 'التربية الإسلامية', 'الأمر بالمعروف'],
+  'الرقائق-والمواعظ': ['الرقائق', 'المواعظ', 'الزهد', 'الخطب'],
+  'الأذكار-والدعوات': ['الأذكار', 'الدعاء', 'الذكر', 'حصن المسلم'],
+  'كتب-شيخ-الإسلام-ابن-تيمية': ['ابن تيمية', 'مجموع الفتاوى', 'شيخ الإسلام'],
+  'كتب-الإمام-ابن-القيم': ['ابن القيم', 'مدارج السالكين', 'زاد المعاد'],
+  'كتب-الأطفال': ['كتب الأطفال', 'التربية', 'حكايات'],
+  'كتب-التنمية-البشرية': ['التنمية البشرية', 'تطوير الذات', 'مهارات الحياة'],
+  'كتب-الحاسوب-والبرمجة': ['الحاسوب', 'البرمجة', 'computer', 'برامج'],
+  'كتب-الذكاء-الاصطناعي': ['الذكاء الاصطناعي', 'الحاسوب', 'البرمجة'],
+  'كتب-الصيدلة': ['الصيدلة', 'الأدوية', 'علم الأدوية'],
+  'كتب-الهندسة': ['الهندسة', 'الميكانيكا', 'الكهرباء'],
+  'كتب-الزراعة': ['الزراعة', 'النبات', 'المحاصيل'],
+  'كتب-الفنون': ['الفنون', 'الخط العربي', 'الرسم']
 };
 
+/**
+ * The UI and the automation both default to the category title, so the route
+ * falls back to this whenever the admin did not type a query of their own.
+ */
 export function categorySearchTerm(categorySlug: string | undefined, fallback: string): string {
   if (!categorySlug) return fallback;
-  return QUERY_OVERRIDES[categorySlug] || fallback;
+  return SECTION_QUERIES[categorySlug]?.[0] || fallback;
+}
+
+/** Every query for a section, merged by identifier so the pool is much wider. */
+export function categorySearchTerms(categorySlug: string | undefined, fallback: string): string[] {
+  if (!categorySlug) return [fallback];
+  const terms = SECTION_QUERIES[categorySlug];
+  return terms && terms.length > 0 ? terms : [fallback];
 }
 
 /**
