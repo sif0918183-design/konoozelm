@@ -88,7 +88,9 @@ ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once
 
 - `scripts/fix_seo_books_unique_lang.sql` must be applied (Supabase SQL editor)
   before the same Archive.org item can live in both editions. It backs the table
-  up first. Set `SEO_BOOKS_UNIQUE_SCOPE=archive_lang` on the deployment after.
+  up first. No env var is required: `saveSeoBook` upserts on `(archive_id, lang)`
+  and falls back to the legacy `archive_id` key with a warning if the migration
+  is missing (`SEO_BOOKS_UNIQUE_SCOPE=archive_id` forces the legacy key).
 
 ## Gotchas
 

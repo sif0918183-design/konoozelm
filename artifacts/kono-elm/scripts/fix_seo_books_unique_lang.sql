@@ -1,12 +1,10 @@
 -- ============================================================================
 -- Allow the same Archive.org item to exist once per language edition.
 --
--- Run this in the Supabase SQL editor, then set on the deployment:
---   SEO_BOOKS_UNIQUE_SCOPE=archive_lang
---
--- Without the env var the app keeps the legacy behaviour (one row per
--- archive_id, globally), which is safe but blocks adding the same title to
--- both the Arabic and the English edition.
+-- Run this in the Supabase SQL editor. No environment variable is needed:
+-- src/lib/seo-data.ts now upserts on (archive_id, lang) and falls back to the
+-- legacy archive_id key on its own while the migration has not been applied
+-- (it logs a warning when it has to fall back).
 --
 -- The public pages are unaffected: every read is already scoped by `lang`
 -- (see getSeoBooks / getSeoBookBySlug in src/lib/seo-data.ts), so adding the

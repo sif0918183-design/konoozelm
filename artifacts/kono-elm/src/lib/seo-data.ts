@@ -129,7 +129,16 @@ async function upsertBookRecord(payload: any, preferredTarget: string) {
       .from('seo_books')
       .upsert(candidate.data, { onConflict: candidate.onConflict });
 
-    if (!error) return;
+    if (!error) {
+      if (candidate.onConflict !== preferredTarget) {
+        console.warn(
+          `[seo-data] unique key "${preferredTarget}" is not available in this database; ` +
+          `used "${candidate.onConflict}" instead. Run scripts/fix_seo_books_unique_lang.sql to allow ` +
+          'the same item in both editions.'
+        );
+      }
+      return;
+    }
     lastError = error;
 
     if (!isMissingColumnError(error) && !isConflictTargetError(error)) break;
@@ -163,7 +172,12 @@ export async function saveSeoBook(book: SeoBook) {
     suffix: book.suffix || generatedSuffix
   };
 
-  const uniqueTarget = process.env.SEO_BOOKS_UNIQUE_SCOPE === 'archive_lang' ? 'archive_id,lang' : 'archive_id';
+  // Prefer the per-language key (the migrated schema); upsertBookRecord falls
+  // back to the legacy archive_id key when the migration has not been applied,
+  // so no environment variable is needed either way.
+  const uniqueTarget = process.env.SEO_BOOKS_UNIQUE_SCOPE === 'archive_id'
+    ? 'archive_id'
+    : 'archive_id,lang';
 
   try {
     await upsertBookRecord(payload, uniqueTarget);
