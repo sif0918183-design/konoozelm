@@ -62,6 +62,10 @@ let dashboardEndpointMissing = false;
 // When set, the server switches the dashboard automation off after this many
 // suggest calls, which must stop a run that is already in progress.
 let disableAfterSuggestCalls = -1;
+// Simulates a broken write path (missing column, revoked grant): every bulk
+// write fails, so the run must not report itself as completed.
+let bulkFailsWithDbError = false;
+let suggestPoolOverride: string[] | null = null;
 
 function categoriesFor(lang: string) {
   return lang === 'en'
@@ -70,9 +74,9 @@ function categoriesFor(lang: string) {
 }
 
 function suggestFor(lang: string, categorySlug: string) {
-  const pool = lang === 'en'
+  const pool = suggestPoolOverride ?? (lang === 'en'
     ? [GREEK_BOOK, ENGLISH_BOOK]
-    : [ARABIC_BOOK, ARABIC_BOOK_2];
+    : [ARABIC_BOOK, ARABIC_BOOK_2]);
 
   return pool.map((id) => ({
     id,
@@ -147,6 +151,9 @@ function startServer(): Promise<{ url: string; close: () => Promise<void> }> {
       req.on('end', () => {
         const parsed = JSON.parse(body || '{}');
         const results = (parsed.books || []).map((book: any) => {
+          if (bulkFailsWithDbError) {
+            return { id: book.id, status: 'failed', reason: 'db-write-failed', message: 'simulated write failure' };
+          }
           store.added.push({ id: book.id, lang: parsed.lang, category: parsed.categorySlug });
           const key = parsed.categorySlug;
           store.counts[key] = (store.counts[key] || 0) + 1;
@@ -244,6 +251,46 @@ async function main() {
   const fallbackReport = readReport(cwd);
   check('report shows the fallback book', fallbackReport.includes('Fallback descriptions'), true);
   check('report marks the fallback row', fallbackReport.includes('(fallback)'), true);
+
+  // --- 2c. a run whose writes all fail is reported as failed --------------
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  store.added.length = 0;
+  store.counts = {};
+  runReports.length = 0;
+
+  bulkFailsWithDbError = true;
+  suggestPoolOverride = [ENGLISH_BOOK, GREEK_BOOK];
+  const failingWrites = await runScript(cwd, ['--once', '--lang=en'], {
+    ...env,
+    BOOKS_PER_CATEGORY: '1'
+  });
+  if (process.env.DEBUG_HARNESS) console.log(failingWrites.output);
+
+  check('a run whose writes all fail exits with an error', failingWrites.code !== 0, true);
+  check('a run whose writes all fail is reported as failed', runReports[runReports.length - 1]?.status, 'failed');
+  check('the log says why the run failed', /Run marked failed/.test(failingWrites.output), true);
+  check('the failed writes wrote nothing', store.added.length, 0);
+
+  // --- 2d. repeated write failures abort the sweep ------------------------
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  // Three real, gate-passing English items: the breaker needs three consecutive
+  // failed writes, and skipped candidates do not count towards it.
+  suggestPoolOverride = [
+    'holy-quran-english-by-muhammad-taqo-ud-din_20221229',
+    'in.ernet.dli.2015.174290',
+    'in.ernet.dli.2015.233822'
+  ];
+  const writeBreaker = await runScript(cwd, ['--once', '--lang=en'], {
+    ...env,
+    BOOKS_PER_CATEGORY: '3',
+    MAX_SEARCH_PAGES: '5'
+  });
+  if (process.env.DEBUG_HARNESS) console.log(writeBreaker.output);
+  check('repeated write failures abort the sweep', /Database writes are failing repeatedly/.test(writeBreaker.output), true);
+  check('the aborted run reports a failure', runReports[runReports.length - 1]?.status, 'failed');
+
+  bulkFailsWithDbError = false;
+  suggestPoolOverride = null;
 
   // --- 3. stop file -------------------------------------------------------
   fs.writeFileSync(path.join(cwd, '.automation', 'STOP'), 'stop');

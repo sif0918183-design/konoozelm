@@ -158,6 +158,8 @@ let sessionCookie = '';
 let dashboardControls = false;
 let lastEnabledCheck = 0;
 let consecutiveAiFailures = 0;
+let consecutiveDbFailures = 0;
+let dbWriteFailuresThisRun = 0;
 let booksAddedThisRun = 0;
 let stopReason: string | null = null;
 // Dry runs keep their findings in memory so they never pollute today's state.
@@ -716,6 +718,7 @@ async function fillSection(
         booksAddedThisRun++;
         sectionState.ids.push(result.id);
         consecutiveAiFailures = 0;
+        consecutiveDbFailures = 0;
 
         if (result.usedFallback) {
           sectionState.fallbackIds.push(result.id);
@@ -730,6 +733,12 @@ async function fillSection(
         sectionState.failed++;
         log(`  ! failed ${result.id} (${result.reason || result.message})`);
         if (result.reason === 'ai-unavailable') consecutiveAiFailures++;
+        if (result.reason === 'db-write-failed') {
+          dbWriteFailuresThisRun++;
+          consecutiveDbFailures++;
+        } else {
+          consecutiveDbFailures = 0;
+        }
       }
 
       sectionState.details.push({
@@ -743,6 +752,12 @@ async function fillSection(
 
     if (consecutiveAiFailures >= 3) {
       throw new Error('Content generation is failing repeatedly (AI quota?). Stopping the sweep.');
+    }
+
+    // A broken write path (missing column, revoked grant) fails every candidate;
+    // stopping after three keeps the run from burning the whole search budget.
+    if (consecutiveDbFailures >= 3) {
+      throw new Error('Database writes are failing repeatedly. Stopping the sweep.');
     }
   }
 
@@ -856,7 +871,20 @@ async function sweep(): Promise<void> {
     `(limit ${config.maxBooksPerRun || 'none'})`
   );
 
-  await postRunReport(stopReason ? 'stopped' : 'completed', state);
+  // A run that added nothing because every write failed is a failure, not a
+  // completed sweep: the dashboard and the workflow must show it.
+  const status = stopReason
+    ? 'stopped'
+    : booksAddedThisRun === 0 && dbWriteFailuresThisRun > 0
+      ? 'failed'
+      : 'completed';
+
+  if (status === 'failed') {
+    log(`Run marked failed: ${dbWriteFailuresThisRun} database write(s) failed and no book was added.`);
+    process.exitCode = 1;
+  }
+
+  await postRunReport(status, state);
 }
 
 const REASON_LABELS: Record<string, string> = {
@@ -997,6 +1025,7 @@ async function main(): Promise<void> {
       log(`Sweep already completed today. Sleeping ${Math.round(waitMs / 60000)} minute(s) until ${config.runAtUtc} UTC`);
       await new Promise((resolve) => setTimeout(resolve, waitMs));
       booksAddedThisRun = 0;
+      dbWriteFailuresThisRun = 0;
       continue;
     }
 
@@ -1009,6 +1038,7 @@ async function main(): Promise<void> {
 
     await sweep();
     booksAddedThisRun = 0;
+    dbWriteFailuresThisRun = 0;
   }
 }
 
