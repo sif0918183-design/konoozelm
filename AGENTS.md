@@ -21,7 +21,7 @@ cd artifacts/kono-elm
 /tmp/pnpm/node_modules/.bin/pnpm exec tsx scripts/<file>.ts
 ```
 
-Package scripts: `test:gates`, `test:fallback`, `test:security`,
+Package scripts: `test:gates`, `test:fallback`, `test:keys`, `test:security`,
 `test:automation`, `auto:add`.
 
 Note: `tsconfig` targets ES5, so do not iterate `Map`/`Set` with `for...of`
@@ -51,6 +51,21 @@ use `.forEach` or `Array.from`. `scripts/*.ts` compile as CJS: no top-level
   surah) only apply with `BOOK_COMPLETENESS=strict`.
 - Reused by the suggest API, the bulk API and the automation script, so a rule
   change lands in one place.
+
+## Groq keys (`src/lib/groq-keys.ts`)
+
+Three production keys are defined in code (the `GROQ_API_KEY` secret is no
+longer read). Requests use the active key; a failing key is parked for a
+cooldown and the next key takes over, wrapping back to the first after the last
+(`key 1 → 2 → 3 → 1`). 429 uses the TPM delay reported by Groq, 401/403 parks the
+key for an hour, other errors for 15s. When every key is cooling down longer
+than `GROQ_MAX_COOLDOWN_WAIT_MS` (60s) the call gives up and the OpenAI /
+fallback path takes over.
+
+- `GROQ_API_KEYS="k1,k2,k3"` overrides the built-in list at runtime (tests set
+  it so they never touch the real keys).
+- `redactGroqKeys()` strips key material from logs/errors; logs name the index
+  (`key 2/3`) only.
 
 ## Automation (`scripts/auto-add-books.ts`)
 

@@ -11,6 +11,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { generateBookDescription, parseRetryDelayMs } from '../src/lib/groq';
+import { resetGroqKeyRotation } from '../src/lib/groq-keys';
 import { resolveSeoContent } from '../src/lib/seo-content';
 
 let failures = 0;
@@ -78,9 +79,14 @@ function startServer(): Promise<{ url: string; close: () => Promise<void> }> {
 async function main() {
   const server = await startServer();
 
-  process.env.GROQ_API_KEY = 'test-key';
+  // Never let this test reach the production keys: it must only talk to the
+  // local server below.
+  process.env.GROQ_API_KEYS = 'test-key';
   process.env.OPENAI_API_KEY = '';
   process.env.GROQ_MAX_ATTEMPTS = '4';
+  // Phase 1 must be allowed to wait out the reported TPM cooldown.
+  process.env.GROQ_MAX_COOLDOWN_WAIT_MS = '5000';
+  resetGroqKeyRotation();
 
   // --- 1. TPM wait + retry --------------------------------------------------
   process.env.GROQ_API_URL = `${server.url}/throttle`;
@@ -101,6 +107,9 @@ async function main() {
   process.env.GROQ_API_URL = `${server.url}/down`;
   process.env.GROQ_MAX_ATTEMPTS = '2';
   process.env.ALLOW_FALLBACK_CONTENT = 'true';
+  // Failing phases must not wait for long cooldowns: give up and fall back.
+  process.env.GROQ_MAX_COOLDOWN_WAIT_MS = '0';
+  resetGroqKeyRotation();
 
   const arabic = await resolveSeoContent({
     title: 'تفسير الطبري',
@@ -128,6 +137,7 @@ async function main() {
 
   // --- 3. Real network failure (connection refused) -------------------------
   process.env.GROQ_API_URL = 'http://127.0.0.1:1/v1/chat/completions';
+  resetGroqKeyRotation();
   const offline = await resolveSeoContent({
     title: 'كتاب',
     author: '',
@@ -138,6 +148,7 @@ async function main() {
 
   // --- 4. Fallback disabled keeps the failure visible -----------------------
   process.env.ALLOW_FALLBACK_CONTENT = 'false';
+  resetGroqKeyRotation();
   let threw = false;
   try {
     await resolveSeoContent({ title: 'كتاب', author: '', category: 'عام', lang: 'ar' });

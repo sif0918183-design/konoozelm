@@ -11,7 +11,8 @@
     "test:gates": "tsx scripts/test-book-gates.ts",
     "test:fallback": "tsx scripts/test-content-fallback.ts",
     "auto:add": "tsx scripts/auto-add-books.ts",
-    "test:automation": "tsx scripts/test-automation-run.ts"
+    "test:automation": "tsx scripts/test-automation-run.ts",
+    "test:keys": "tsx scripts/test-groq-keys.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.47.10",

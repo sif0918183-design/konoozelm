@@ -1,5 +1,12 @@
 import { cleanBookTitle } from './openai';
 import { fetchBookOcrSample } from './archive-api';
+import {
+  acquireGroqKey,
+  getGroqKeys,
+  markGroqKeyFailed,
+  markGroqKeySucceeded,
+  redactGroqKeys
+} from './groq-keys';
 
 const DEFAULT_GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
@@ -11,6 +18,18 @@ export function groqApiUrl(): string {
 export function groqMaxAttempts(): number {
   const parsed = Number(process.env.GROQ_MAX_ATTEMPTS || 5);
   return Number.isFinite(parsed) && parsed >= 1 ? Math.trunc(parsed) : 5;
+}
+
+/** How long a key is parked after an auth error (it will not fix itself). */
+export function groqInvalidKeyCooldownMs(): number {
+  const parsed = Number(process.env.GROQ_INVALID_KEY_COOLDOWN_MS || 60 * 60 * 1000);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 60 * 60 * 1000;
+}
+
+/** If every key is cooling down for longer than this, stop and use the fallbacks. */
+export function groqMaxCooldownWaitMs(): number {
+  const parsed = Number(process.env.GROQ_MAX_COOLDOWN_WAIT_MS || 60 * 1000);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 60 * 1000;
 }
 
 /**
@@ -220,9 +239,9 @@ export async function generateBookDescription(
   existingDescription?: string,
   archiveId?: string
 ) {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) {
-    throw new Error('GROQ_API_KEY is not defined');
+  const keyCount = getGroqKeys().length;
+  if (keyCount === 0) {
+    throw new Error('No Groq API keys are configured');
   }
 
   const cleanedTitle = cleanBookTitle(title);
@@ -260,17 +279,40 @@ export async function generateBookDescription(
     lang
   });
 
-  // Call Groq API with automatic retry on Rate Limit (429 / TPM) and OpenAI gpt-4o-mini fallback
+  // Call Groq rotating through the key pool: a rate-limited or failing key is
+  // parked and the next key takes over, wrapping back to the first after the
+  // last one. Only when every key is cooling down do we wait.
   let attempts = 0;
-  const maxAttempts = groqMaxAttempts();
+  const maxAttempts = Math.max(1, groqMaxAttempts()) * keyCount;
 
   while (attempts < maxAttempts) {
     attempts++;
+
+    let lease;
+    try {
+      lease = acquireGroqKey();
+    } catch (keyError: any) {
+      console.warn('[Groq Generator] No key available:', redactGroqKeys(keyError?.message || ''));
+      break;
+    }
+
+    if (lease.waitMs > 0) {
+      if (lease.waitMs > groqMaxCooldownWaitMs()) {
+        console.warn(
+          `[Groq Generator] Every key is cooling down for another ${Math.round(lease.waitMs / 1000)}s; ` +
+          'giving up on Groq for this book'
+        );
+        break;
+      }
+      console.log(`[Groq Rate Limit Backoff] all keys cooling, waiting ${lease.waitMs}ms before key ${lease.index + 1}/${keyCount}`);
+      await new Promise(r => setTimeout(r, lease.waitMs + 50));
+    }
+
     try {
       const response = await fetch(groqApiUrl(), {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${apiKey}`,
+          'Authorization': `Bearer ${lease.key}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -288,31 +330,50 @@ export async function generateBookDescription(
       if (response.status === 429) {
         const errorData = await response.json().catch(() => ({}));
         const retryMsg = errorData.error?.message || '';
-        console.warn(`[Groq API Rate Limit] 429 hit on attempt ${attempts}/${maxAttempts}. Msg: ${retryMsg}`);
-
-        if (attempts < maxAttempts) {
-          const waitMs = parseRetryDelayMs(retryMsg);
-          console.log(`[Groq Rate Limit Backoff] TPM window hit, waiting ${waitMs}ms before retry ${attempts + 1}...`);
-          await new Promise(r => setTimeout(r, waitMs));
-          continue;
-        }
-      } else if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(`Groq API error (${response.status}): ${errorData.error?.message || response.statusText}`);
-      } else {
-        const data = await response.json();
-        const content = JSON.parse(data.choices[0].message.content);
-        return content as { seoTitle: string; description: string };
+        const waitMs = parseRetryDelayMs(retryMsg);
+        markGroqKeyFailed(lease.index, waitMs);
+        console.warn(
+          `[Groq API Rate Limit] 429 on key ${lease.index + 1}/${keyCount} ` +
+          `(attempt ${attempts}/${maxAttempts}); parking it for ${waitMs}ms. Msg: ${redactGroqKeys(retryMsg)}`
+        );
+        continue;
       }
+
+      if (response.status === 401 || response.status === 403) {
+        const errorData = await response.json().catch(() => ({}));
+        const cooldown = groqInvalidKeyCooldownMs();
+        markGroqKeyFailed(lease.index, cooldown);
+        console.warn(
+          `[Groq API Keys] key ${lease.index + 1}/${keyCount} rejected (HTTP ${response.status}); ` +
+          `parking it for ${Math.round(cooldown / 1000)}s: ${redactGroqKeys(errorData.error?.message || '')}`
+        );
+        continue;
+      }
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        markGroqKeyFailed(lease.index, 15000);
+        throw new Error(
+          `Groq API error (${response.status}) on key ${lease.index + 1}/${keyCount}: ` +
+          redactGroqKeys(errorData.error?.message || response.statusText)
+        );
+      }
+
+      const data = await response.json();
+      const content = JSON.parse(data.choices[0].message.content);
+      markGroqKeySucceeded(lease.index);
+      return content as { seoTitle: string; description: string };
     } catch (err: any) {
       if (attempts >= maxAttempts) {
-        console.warn('[Groq Generator] Max Groq retries reached, attempting OpenAI fallback:', err.message);
+        console.warn('[Groq Generator] Max Groq retries reached, attempting OpenAI fallback:', redactGroqKeys(err?.message || ''));
         break;
       }
-      // Transient network/5xx errors: back off before retrying instead of
-      // hammering the endpoint in a tight loop.
+      // Transient network/5xx errors: back off before retrying on the next key.
       const backoffMs = Math.min(attempts * 750, 4000);
-      console.warn(`[Groq Generator] Attempt ${attempts}/${maxAttempts} failed (${err.message}); retrying in ${backoffMs}ms`);
+      console.warn(
+        `[Groq Generator] Attempt ${attempts}/${maxAttempts} failed (${redactGroqKeys(err?.message || '')}); ` +
+        `retrying in ${backoffMs}ms`
+      );
       await new Promise(r => setTimeout(r, backoffMs));
     }
   }
