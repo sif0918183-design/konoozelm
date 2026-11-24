@@ -31,9 +31,11 @@ VALUES (1)
 ON CONFLICT (id) DO NOTHING;
 
 -- The app talks to this table with the service role key. Keep it closed to the
--- public API roles.
+-- public API roles and make sure the service role keeps its access even when the
+-- project does not inherit Supabase's default privileges.
 ALTER TABLE public.automation_settings ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.automation_settings FROM anon, authenticated;
+GRANT ALL ON public.automation_settings TO service_role;
 
 COMMIT;
 

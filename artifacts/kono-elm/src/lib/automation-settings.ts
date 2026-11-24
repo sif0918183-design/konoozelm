@@ -46,6 +46,14 @@ function isMissingTableError(error: any): boolean {
   return code === '42P01' || code === 'PGRST205' || /relation .* does not exist|could not find the table/i.test(message);
 }
 
+// The table exists but the service role cannot reach it (missing GRANT): the
+// migration instructions say "run the SQL", which would not help here.
+function isPermissionError(error: any): boolean {
+  const code = error?.code || '';
+  const message = String(error?.message || '');
+  return code === '42501' || /permission denied/i.test(message);
+}
+
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return fallback;
@@ -76,7 +84,11 @@ export async function getAutomationSettings(): Promise<AutomationSettings> {
     .maybeSingle();
 
   if (error) {
-    if (!isMissingTableError(error)) {
+    if (isPermissionError(error)) {
+      console.error(
+        '[automation-settings] the service role cannot read automation_settings; run the GRANT statements at the end of scripts/automation_settings.sql'
+      );
+    } else if (!isMissingTableError(error)) {
       console.warn('[automation-settings] read failed:', error.message);
     }
     return { ...DEFAULT_AUTOMATION_SETTINGS };
@@ -86,16 +98,30 @@ export async function getAutomationSettings(): Promise<AutomationSettings> {
   return fromRow(data);
 }
 
+async function assertTableReady(): Promise<void> {
+  if (!supabaseAdmin) throw new Error('Service Role Key missing');
+
+  const { error } = await supabaseAdmin.from('automation_settings').select('id').limit(1);
+  if (!error) return;
+
+  if (isPermissionError(error)) {
+    throw new Error(
+      'the service role has no access to automation_settings; run the GRANT statements at the end of scripts/automation_settings.sql'
+    );
+  }
+  if (isMissingTableError(error)) {
+    throw new Error('automation_settings table is missing; run scripts/automation_settings.sql first');
+  }
+  throw new Error(error.message);
+}
+
 export async function updateAutomationSettings(
   patch: AutomationSettingsPatch,
   updatedBy: string
 ): Promise<AutomationSettings> {
-  if (!supabaseAdmin) throw new Error('Service Role Key missing');
+  await assertTableReady();
 
   const current = await getAutomationSettings();
-  if (!current.configured) {
-    throw new Error('automation_settings table is missing; run scripts/automation_settings.sql first');
-  }
 
   const row = {
     id: 1,
@@ -136,12 +162,9 @@ export interface AutomationRunReport {
 }
 
 export async function recordAutomationRun(report: AutomationRunReport): Promise<AutomationSettings> {
-  if (!supabaseAdmin) throw new Error('Service Role Key missing');
+  await assertTableReady();
 
   const current = await getAutomationSettings();
-  if (!current.configured) {
-    throw new Error('automation_settings table is missing; run scripts/automation_settings.sql first');
-  }
 
   const { data, error } = await supabaseAdmin
     .from('automation_settings')
