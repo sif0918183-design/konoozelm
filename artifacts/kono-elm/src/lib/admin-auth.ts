@@ -1,12 +1,10 @@
 import { cookies } from 'next/headers';
+import { SESSION_COOKIE } from './session-format';
+import { verifySessionToken } from './session';
 
-export function checkAuth() {
-  const adminPassword = process.env.ADMIN_PASSWORD;
-  if (!adminPassword) return false;
+export function checkAuth(): boolean {
+  if (!process.env.ADMIN_PASSWORD && !process.env.ADMIN_SESSION_SECRET) return false;
 
-  const session = cookies().get('admin_session');
-  if (!session) return false;
-
-  const expectedToken = Buffer.from(`${adminPassword}:${adminPassword}`).toString('base64');
-  return session.value === expectedToken;
+  const session = cookies().get(SESSION_COOKIE);
+  return verifySessionToken(session?.value);
 }
