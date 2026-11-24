@@ -84,6 +84,7 @@ interface Suggestion {
   confidenceLevel?: 'high' | 'medium' | 'low';
   isDoubtful?: boolean;
   isExisting?: boolean;
+  isExistingElsewhere?: boolean;
   isVerified?: boolean;
   isAiChecked?: boolean;
   feedbackStatus?: string | null;
@@ -344,7 +345,7 @@ export default function AdminDashboard() {
 
     setIsDeletingBook(archiveId);
     try {
-      const res = await fetch(`/api/admin/books?archiveId=${archiveId}`, { method: 'DELETE' });
+      const res = await fetch(`/api/admin/books?archiveId=${archiveId}&lang=${lang}`, { method: 'DELETE' });
       if (res.ok) {
         setManagedBooks(prev => prev.filter(b => b.archiveId !== archiveId));
         setExistingBookIds(prev => {
@@ -767,15 +768,19 @@ export default function AdminDashboard() {
         }
       }
 
-      const failures = allResults.filter(r => r.status === 'error');
+      const failures = allResults.filter(r => r.status !== 'success');
 
       if (failures.length > 0) {
         alert(t.admin_bulk_partial_error.replace('{count}', failures.length.toString()));
+        setSelectedSuggestions(new Set());
+        if (selectedCategoryForSuggestions) {
+          await handleSuggestBooks(selectedCategoryForSuggestions);
+        }
       } else {
         alert(t.admin_bulk_success);
+        setSelectedCategoryForSuggestions(null);
       }
 
-      setSelectedCategoryForSuggestions(null);
       fetchExistingBooks();
     } catch (err) {
       alert(t.admin_conn_error);
@@ -1963,12 +1968,14 @@ export default function AdminDashboard() {
                         {currentItems.map((s) => {
                           const isAdded = s.isExisting || s.feedbackStatus === 'selected';
                           const isRejected = s.feedbackStatus === 'rejected';
+                          const isElsewhere = !isAdded && Boolean(s.isExistingElsewhere);
+                          const isSelectable = !isAdded && !isElsewhere;
 
                           return (
                             <div
                                 key={s.id}
-                                className={`flex items-center gap-4 p-4 rounded-2xl border transition-all ${isAdded ? 'bg-green-50/50 border-green-100 opacity-70 cursor-not-allowed' : isRejected ? 'bg-red-50/50 border-red-100 opacity-70' : selectedSuggestions.has(s.id) ? 'border-gold-500 bg-gold-50/50 cursor-pointer' : 'border-gray-100 hover:border-gray-200 bg-gray-50/30 cursor-pointer'}`}
-                                onClick={() => !isAdded && toggleSuggestionSelection(s.id)}
+                                className={`flex items-center gap-4 p-4 rounded-2xl border transition-all ${isAdded ? 'bg-green-50/50 border-green-100 opacity-70 cursor-not-allowed' : isElsewhere ? 'bg-amber-50/50 border-amber-100 opacity-70 cursor-not-allowed' : isRejected ? 'bg-red-50/50 border-red-100 opacity-70' : selectedSuggestions.has(s.id) ? 'border-gold-500 bg-gold-50/50 cursor-pointer' : 'border-gray-100 hover:border-gray-200 bg-gray-50/30 cursor-pointer'}`}
+                                onClick={() => isSelectable && toggleSuggestionSelection(s.id)}
                             >
                                 <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-colors ${isAdded ? 'bg-green-500 border-green-500 text-white' : selectedSuggestions.has(s.id) ? 'bg-gold-500 border-gold-500 text-white' : 'border-gray-300'}`}>
                                     {(selectedSuggestions.has(s.id) || isAdded) && <CheckCircle className="w-4 h-4" />}
@@ -2052,10 +2059,13 @@ export default function AdminDashboard() {
                                       {isAdded && (
                                           <span className="text-[10px] font-bold px-2 py-1 bg-green-100 text-green-700 rounded-full">{t.admin_added_already}</span>
                                       )}
+                                      {isElsewhere && (
+                                          <span className="text-[10px] font-bold px-2 py-1 bg-amber-100 text-amber-700 rounded-full">{t.admin_exists_other_section}</span>
+                                      )}
                                       {isRejected && (
                                           <span className="text-[10px] font-bold px-2 py-1 bg-red-100 text-red-700 rounded-full">{t.admin_rejected}</span>
                                       )}
-                                      {!isAdded && !isRejected && (
+                                      {!isAdded && !isRejected && !isElsewhere && (
                                           <span className="text-[10px] font-bold px-2 py-1 bg-primary-100 text-primary-700 rounded-full">{t.admin_new}</span>
                                       )}
                                     </div>

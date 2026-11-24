@@ -1,8 +1,40 @@
 import { cleanBookTitle } from './openai';
 import { fetchBookOcrSample } from './archive-api';
 
-const GROQ_API_KEY = process.env.GROQ_API_KEY;
-const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const DEFAULT_GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
+
+/** Read at call time so keys can rotate and tests can point at a local server. */
+export function groqApiUrl(): string {
+  return process.env.GROQ_API_URL || DEFAULT_GROQ_API_URL;
+}
+
+export function groqMaxAttempts(): number {
+  const parsed = Number(process.env.GROQ_MAX_ATTEMPTS || 5);
+  return Number.isFinite(parsed) && parsed >= 1 ? Math.trunc(parsed) : 5;
+}
+
+/**
+ * Groq reports the exact TPM cooldown in the error message, e.g.
+ * "Rate limit reached ... Please try again in 3.9375s." Honour it instead of a
+ * fixed sleep; add a small buffer because the window is shared across requests.
+ */
+export function parseRetryDelayMs(message: string, fallbackMs = 4000): number {
+  if (!message) return fallbackMs;
+
+  const seconds = message.match(/try again in ([0-9.]+)\s*s(?:ec(?:onds?)?)?\b/i);
+  if (seconds?.[1]) {
+    const parsed = parseFloat(seconds[1]);
+    if (!isNaN(parsed)) return Math.ceil(parsed * 1000) + 500;
+  }
+
+  const millis = message.match(/try again in ([0-9.]+)\s*ms\b/i);
+  if (millis?.[1]) {
+    const parsed = parseFloat(millis[1]);
+    if (!isNaN(parsed)) return Math.ceil(parsed) + 250;
+  }
+
+  return fallbackMs;
+}
 
 let globalStyleCounter = 0;
 
@@ -188,7 +220,8 @@ export async function generateBookDescription(
   existingDescription?: string,
   archiveId?: string
 ) {
-  if (!GROQ_API_KEY) {
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
     throw new Error('GROQ_API_KEY is not defined');
   }
 
@@ -229,15 +262,15 @@ export async function generateBookDescription(
 
   // Call Groq API with automatic retry on Rate Limit (429 / TPM) and OpenAI gpt-4o-mini fallback
   let attempts = 0;
-  const maxAttempts = 5;
+  const maxAttempts = groqMaxAttempts();
 
   while (attempts < maxAttempts) {
     attempts++;
     try {
-      const response = await fetch(GROQ_API_URL, {
+      const response = await fetch(groqApiUrl(), {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${GROQ_API_KEY}`,
+          'Authorization': `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -258,16 +291,8 @@ export async function generateBookDescription(
         console.warn(`[Groq API Rate Limit] 429 hit on attempt ${attempts}/${maxAttempts}. Msg: ${retryMsg}`);
 
         if (attempts < maxAttempts) {
-          // Parse dynamic wait time from Groq's error message e.g. "Please try again in 3.9375s."
-          let waitMs = 4000;
-          const match = retryMsg.match(/try again in ([0-9.]+)\s*s/i);
-          if (match && match[1]) {
-            const parsedSec = parseFloat(match[1]);
-            if (!isNaN(parsedSec)) {
-              waitMs = Math.ceil(parsedSec * 1000) + 500; // Add 500ms safety buffer
-            }
-          }
-          console.log(`[Groq Rate Limit Backoff] Waiting ${waitMs}ms before retry ${attempts + 1}...`);
+          const waitMs = parseRetryDelayMs(retryMsg);
+          console.log(`[Groq Rate Limit Backoff] TPM window hit, waiting ${waitMs}ms before retry ${attempts + 1}...`);
           await new Promise(r => setTimeout(r, waitMs));
           continue;
         }
@@ -284,6 +309,11 @@ export async function generateBookDescription(
         console.warn('[Groq Generator] Max Groq retries reached, attempting OpenAI fallback:', err.message);
         break;
       }
+      // Transient network/5xx errors: back off before retrying instead of
+      // hammering the endpoint in a tight loop.
+      const backoffMs = Math.min(attempts * 750, 4000);
+      console.warn(`[Groq Generator] Attempt ${attempts}/${maxAttempts} failed (${err.message}); retrying in ${backoffMs}ms`);
+      await new Promise(r => setTimeout(r, backoffMs));
     }
   }
 

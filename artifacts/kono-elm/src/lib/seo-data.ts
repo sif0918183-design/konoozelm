@@ -98,6 +98,46 @@ export async function getFeaturedBooks(limit: number = 12, lang: string = 'ar'):
   }));
 }
 
+function isMissingColumnError(error: any): boolean {
+  return error?.code === 'PGRST204' || /suffix|column/i.test(error?.message || '');
+}
+
+function isConflictTargetError(error: any): boolean {
+  return error?.code === '42P10' || /no unique|unique or exclusion constraint/i.test(error?.message || '');
+}
+
+/**
+ * Upserts a book, tolerating both schema states: the legacy global unique on
+ * `archive_id` and the per-language unique on `(archive_id, lang)`.
+ */
+async function upsertBookRecord(payload: any, preferredTarget: string) {
+  if (!supabaseAdmin) throw new Error('Service Role Key missing');
+
+  const alternateTarget = preferredTarget === 'archive_id' ? 'archive_id,lang' : 'archive_id';
+  const { suffix, ...withoutSuffix } = payload;
+
+  const candidates = [
+    { data: payload, onConflict: preferredTarget },
+    { data: withoutSuffix, onConflict: preferredTarget },
+    { data: payload, onConflict: alternateTarget },
+    { data: withoutSuffix, onConflict: alternateTarget }
+  ];
+
+  let lastError: any = null;
+  for (const candidate of candidates) {
+    const { error } = await supabaseAdmin
+      .from('seo_books')
+      .upsert(candidate.data, { onConflict: candidate.onConflict });
+
+    if (!error) return;
+    lastError = error;
+
+    if (!isMissingColumnError(error) && !isConflictTargetError(error)) break;
+  }
+
+  throw new Error(lastError?.message || 'Failed to save book');
+}
+
 export async function saveSeoBook(book: SeoBook) {
   if (!supabaseAdmin) {
     console.error('❌ Cannot save book: SUPABASE_SERVICE_ROLE_KEY is missing');
@@ -123,50 +163,26 @@ export async function saveSeoBook(book: SeoBook) {
     suffix: book.suffix || generatedSuffix
   };
 
+  const uniqueTarget = process.env.SEO_BOOKS_UNIQUE_SCOPE === 'archive_lang' ? 'archive_id,lang' : 'archive_id';
+
   try {
-    const { error } = await supabaseAdmin
-      .from('seo_books')
-      .upsert(payload, { onConflict: 'archive_id' });
-
-    if (error) {
-      // Resilience: If 'suffix' column is missing in DB, retry without it.
-      // This is crucial for environments where migrations are still pending.
-      const isMissingColumn = error.code === 'PGRST204' ||
-                             error.message?.toLowerCase().includes('suffix') ||
-                             error.message?.toLowerCase().includes('column');
-
-      if (isMissingColumn) {
-        console.warn('⚠️ [Supabase] Column "suffix" not found. Retrying update without it...');
-        const { suffix, ...fallbackPayload } = payload;
-        const { error: retryError } = await supabaseAdmin
-          .from('seo_books')
-          .upsert(fallbackPayload, { onConflict: 'archive_id' });
-
-        if (retryError) {
-          console.error('[Supabase] Retry failed:', retryError);
-          throw new Error(retryError.message);
-        }
-        console.log('[Supabase] Successfully updated book record via fallback (no suffix column).');
-        return;
-      }
-      throw new Error(error.message);
-    }
+    await upsertBookRecord(payload, uniqueTarget);
   } catch (err: any) {
     console.error('Supabase Save Error:', err);
     throw err;
   }
 }
 
-export async function deleteSeoBook(archiveId: string) {
+export async function deleteSeoBook(archiveId: string, lang?: string) {
   if (!supabaseAdmin) {
     console.error('❌ Cannot delete book: SUPABASE_SERVICE_ROLE_KEY is missing');
     throw new Error('Service Role Key missing');
   }
 
-  const { error } = await supabaseAdmin
-    .from('seo_books')
-    .delete()
-    .eq('archive_id', archiveId);
+  let query = supabaseAdmin.from('seo_books').delete().eq('archive_id', archiveId);
+  if (lang) query = query.eq('lang', lang);
+
+  const { error } = await query;
 
   if (error) {
     console.error('Supabase Delete Error (Book):', error);
@@ -318,13 +334,16 @@ export async function getBookByArchiveId(id: string, lang?: string): Promise<Seo
   let query = supabase.from('seo_books').select('*').eq('archive_id', id);
   if (lang) query = query.eq('lang', lang);
 
-  const { data, error } = await query.maybeSingle();
+  // The same Archive.org item can now exist once per language, so this must not
+  // assume a single row.
+  const { data, error } = await query.order('id', { ascending: true }).limit(1);
 
-  if (error || !data) return undefined;
+  if (error || !data || data.length === 0) return undefined;
+
   return {
-    ...data,
-    archiveId: data.archive_id,
-    seoTitle: data.seo_title
+    ...data[0],
+    archiveId: data[0].archive_id,
+    seoTitle: data[0].seo_title
   };
 }
 

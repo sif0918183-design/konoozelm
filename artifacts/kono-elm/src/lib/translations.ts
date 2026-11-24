@@ -153,6 +153,7 @@ export interface TranslationKeys {
   admin_ai_magic_working: string;
   admin_ai_magic_desc: string;
   admin_added_already: string;
+  admin_exists_other_section: string;
   admin_rejected: string;
   admin_new: string;
   admin_tab_arabic: string;
@@ -396,6 +397,7 @@ export const translations: Record<Language, TranslationKeys> = {
     admin_ai_magic_working: 'جاري العمل على سحر الذكاء الاصطناعي...',
     admin_ai_magic_desc: 'نقوم الآن بجلب أفضل النسخ، توليد محتوى SEO احترافي، وبناء الصفحات آلياً. يرجى عدم إغلاق النافذة.',
     admin_added_already: 'مضاف مسبقاً',
+    admin_exists_other_section: 'موجود في قسم آخر',
     admin_rejected: 'مستبعد',
     admin_new: 'جديد',
     admin_tab_arabic: 'المحتوى العربي',
@@ -637,6 +639,7 @@ export const translations: Record<Language, TranslationKeys> = {
     admin_ai_magic_working: 'AI Magic in Progress...',
     admin_ai_magic_desc: 'We are fetching the best copies, generating professional SEO content, and building pages automatically. Please do not close this window.',
     admin_added_already: 'Already Added',
+    admin_exists_other_section: 'In another section',
     admin_rejected: 'Rejected',
     admin_new: 'New',
     admin_tab_arabic: 'المحتوى العربي',
