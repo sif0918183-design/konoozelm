@@ -20,7 +20,9 @@ import { slugify } from '@/lib/utils';
 const MAX_RUNTIME = Number(process.env.BULK_MAX_RUNTIME_MS || 240000);
 const PACE_MS = Number(process.env.BULK_PACE_MS || 4500);
 const ALLOW_SECTION_MOVE = process.env.ALLOW_SECTION_MOVE === 'true';
-const MULTILANG_UNIQUE = process.env.SEO_BOOKS_UNIQUE_SCOPE === 'archive_lang';
+// The per-language unique key is the intended schema (scripts/fix_seo_books_unique_lang.sql);
+// saveSeoBook falls back to the legacy key on its own if the migration is missing.
+const MULTILANG_UNIQUE = process.env.SEO_BOOKS_UNIQUE_SCOPE !== 'archive_id';
 
 type BookStatus = 'success' | 'skipped' | 'error';
 

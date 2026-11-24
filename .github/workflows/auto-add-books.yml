@@ -1,0 +1,48 @@
+name: Auto add books
+
+# Daily sweep of the book automation. The admin dashboard switch
+# (automation_settings.enabled) is authoritative: while it is off the script
+# exits immediately and nothing is written to the library.
+on:
+  schedule:
+    - cron: '15 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-add-books
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Run the sweep
+        working-directory: artifacts/kono-elm
+        env:
+          BASE_URL: https://hudalibrary.com
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          # Optional: rotate the Groq keys without editing the code.
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
+        run: pnpm exec tsx scripts/auto-add-books.ts --once
+      - name: Upload the daily report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: automation-report-${{ github.run_id }}
+          path: artifacts/kono-elm/.automation/reports
+          if-no-files-found: ignore
+          retention-days: 30

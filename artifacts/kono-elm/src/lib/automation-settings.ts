@@ -1,0 +1,159 @@
+import { supabaseAdmin } from './supabase';
+
+/**
+ * Dashboard-controlled settings for the daily book pipeline.
+ *
+ * One row (`id = 1`). The dashboard writes it, the GitHub Actions workflow reads
+ * it through /api/admin/automation before touching anything, so the switch works
+ * without a deploy and without a database connection in the runner.
+ */
+
+export interface AutomationSettings {
+  /** false when the table has not been created yet (scripts/automation_settings.sql). */
+  configured: boolean;
+  enabled: boolean;
+  booksPerCategory: number;
+  maxBooksPerRun: number;
+  minBookPages: number;
+  lastRunAt: string | null;
+  lastRunStatus: string | null;
+  lastRunSummary: Record<string, unknown> | null;
+  updatedAt: string | null;
+}
+
+export const DEFAULT_AUTOMATION_SETTINGS: AutomationSettings = {
+  configured: false,
+  enabled: false,
+  booksPerCategory: 1,
+  maxBooksPerRun: 0,
+  minBookPages: 5,
+  lastRunAt: null,
+  lastRunStatus: null,
+  lastRunSummary: null,
+  updatedAt: null
+};
+
+export interface AutomationSettingsPatch {
+  enabled?: boolean;
+  booksPerCategory?: number;
+  maxBooksPerRun?: number;
+  minBookPages?: number;
+}
+
+function isMissingTableError(error: any): boolean {
+  const code = error?.code || '';
+  const message = String(error?.message || '');
+  return code === '42P01' || code === 'PGRST205' || /relation .* does not exist|could not find the table/i.test(message);
+}
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, Math.trunc(parsed)));
+}
+
+function fromRow(row: any): AutomationSettings {
+  return {
+    configured: true,
+    enabled: Boolean(row?.enabled),
+    booksPerCategory: clampInt(row?.books_per_category, 0, 50, 1),
+    maxBooksPerRun: clampInt(row?.max_books_per_run, 0, 100000, 0),
+    minBookPages: clampInt(row?.min_book_pages, 0, 100000, 5),
+    lastRunAt: row?.last_run_at || null,
+    lastRunStatus: row?.last_run_status || null,
+    lastRunSummary: (row?.last_run_summary as Record<string, unknown>) || null,
+    updatedAt: row?.updated_at || null
+  };
+}
+
+export async function getAutomationSettings(): Promise<AutomationSettings> {
+  if (!supabaseAdmin) return { ...DEFAULT_AUTOMATION_SETTINGS };
+
+  const { data, error } = await supabaseAdmin
+    .from('automation_settings')
+    .select('*')
+    .eq('id', 1)
+    .maybeSingle();
+
+  if (error) {
+    if (!isMissingTableError(error)) {
+      console.warn('[automation-settings] read failed:', error.message);
+    }
+    return { ...DEFAULT_AUTOMATION_SETTINGS };
+  }
+
+  if (!data) return { ...DEFAULT_AUTOMATION_SETTINGS, configured: true };
+  return fromRow(data);
+}
+
+export async function updateAutomationSettings(
+  patch: AutomationSettingsPatch,
+  updatedBy: string
+): Promise<AutomationSettings> {
+  if (!supabaseAdmin) throw new Error('Service Role Key missing');
+
+  const current = await getAutomationSettings();
+  if (!current.configured) {
+    throw new Error('automation_settings table is missing; run scripts/automation_settings.sql first');
+  }
+
+  const row = {
+    id: 1,
+    enabled: patch.enabled === undefined ? current.enabled : Boolean(patch.enabled),
+    books_per_category: patch.booksPerCategory === undefined
+      ? current.booksPerCategory
+      : clampInt(patch.booksPerCategory, 0, 50, current.booksPerCategory),
+    max_books_per_run: patch.maxBooksPerRun === undefined
+      ? current.maxBooksPerRun
+      : clampInt(patch.maxBooksPerRun, 0, 100000, current.maxBooksPerRun),
+    min_book_pages: patch.minBookPages === undefined
+      ? current.minBookPages
+      : clampInt(patch.minBookPages, 0, 100000, current.minBookPages),
+    updated_at: new Date().toISOString(),
+    updated_by: updatedBy
+  };
+
+  const { data, error } = await supabaseAdmin
+    .from('automation_settings')
+    .upsert(row, { onConflict: 'id' })
+    .select('*')
+    .single();
+
+  if (error) throw new Error(error.message);
+  return fromRow(data);
+}
+
+export interface AutomationRunReport {
+  status: 'completed' | 'stopped' | 'failed' | 'disabled';
+  day?: string;
+  added?: number;
+  fallback?: number;
+  skipped?: number;
+  failed?: number;
+  sections?: number;
+  exhausted?: string[];
+  stopReason?: string | null;
+}
+
+export async function recordAutomationRun(report: AutomationRunReport): Promise<AutomationSettings> {
+  if (!supabaseAdmin) throw new Error('Service Role Key missing');
+
+  const current = await getAutomationSettings();
+  if (!current.configured) {
+    throw new Error('automation_settings table is missing; run scripts/automation_settings.sql first');
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from('automation_settings')
+    .update({
+      last_run_at: new Date().toISOString(),
+      last_run_status: report.status,
+      last_run_summary: report
+    })
+    .eq('id', 1)
+    .select('*')
+    .single();
+
+  if (error) throw new Error(error.message);
+  return fromRow(data);
+}

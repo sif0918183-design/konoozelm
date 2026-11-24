@@ -41,6 +41,28 @@ interface Store {
 
 const store: Store = { added: [], counts: {} };
 
+interface DashboardSettings {
+  configured: boolean;
+  enabled: boolean;
+  booksPerCategory: number;
+  maxBooksPerRun: number;
+  minBookPages: number;
+}
+
+const dashboard: DashboardSettings = {
+  configured: true,
+  enabled: true,
+  booksPerCategory: 2,
+  maxBooksPerRun: 0,
+  minBookPages: 5
+};
+const runReports: any[] = [];
+// Simulates a deployment that predates /api/admin/automation.
+let dashboardEndpointMissing = false;
+// When set, the server switches the dashboard automation off after this many
+// suggest calls, which must stop a run that is already in progress.
+let disableAfterSuggestCalls = -1;
+
 function categoriesFor(lang: string) {
   return lang === 'en'
     ? [{ slug: 'quran-translation', title: 'Quran Translation', display_order: 1, created_at: '2024-01-01' }]
@@ -84,7 +106,29 @@ function startServer(): Promise<{ url: string; close: () => Promise<void> }> {
       req.on('end', () => {
         const parsed = JSON.parse(body || '{}');
         const suggestions = suggestFor(parsed.lang, parsed.categorySlug);
+        if (disableAfterSuggestCalls > 0) {
+          disableAfterSuggestCalls--;
+          if (disableAfterSuggestCalls === 0) dashboard.enabled = false;
+        }
         send(200, { suggestions, stats: { hasMore: false } });
+      });
+      return;
+    }
+
+    if (url.pathname === '/api/admin/automation' && dashboardEndpointMissing) {
+      return send(404, { error: 'Not found' });
+    }
+
+    if (url.pathname === '/api/admin/automation' && req.method === 'GET') {
+      return send(200, { settings: dashboard });
+    }
+
+    if (url.pathname === '/api/admin/automation' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        runReports.push(JSON.parse(body || '{}'));
+        send(200, { settings: dashboard });
       });
       return;
     }
@@ -224,6 +268,76 @@ async function main() {
   check('Arabic section counts its empty scans', arSection?.emptyScans >= 2, true);
   const finalReport = readReport(cwd);
   check('report flags the exhausted section', finalReport.includes('| yes |') || finalReport.includes('exhausted'), true);
+
+  // --- 5. the dashboard switch is authoritative ---------------------------
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  store.added.length = 0;
+  store.counts = {};
+  runReports.length = 0;
+
+  dashboard.enabled = false;
+  const offRun = await runScript(cwd, ['--once'], env);
+  check('a disabled switch exits cleanly', offRun.code, 0);
+  check('a disabled switch adds nothing', store.added.length, 0);
+  check('the log says the dashboard switch is off', /OFF in the admin dashboard/.test(offRun.output), true);
+  check('the skipped run is reported to the dashboard', runReports[0]?.status, 'disabled');
+
+  // --- 6. dashboard values drive the sweep --------------------------------
+  dashboard.enabled = true;
+  dashboard.booksPerCategory = 1;
+  store.added.length = 0;
+  store.counts = {};
+  runReports.length = 0;
+
+  const { BOOKS_PER_CATEGORY: _envBooks, ...envWithoutBooks } = env;
+  const dashRun = await runScript(cwd, ['--once', '--lang=ar'], envWithoutBooks);
+  check('dashboard run exits cleanly', dashRun.code, 0);
+  check('the dashboard value caps the section at 1 book', store.added.length, 1);
+  check('the run is reported as completed', runReports[0]?.status, 'completed');
+  check('the report carries the added count', Number(runReports[0]?.added), 1);
+
+  // --- 7. switching it off mid-run stops the sweep ------------------------
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  store.added.length = 0;
+  store.counts = {};
+  runReports.length = 0;
+  dashboard.enabled = true;
+  dashboard.booksPerCategory = 2;
+  // The switch flips after the second suggestion request: the first book is
+  // already stored, the second must never be written.
+  disableAfterSuggestCalls = 2;
+
+  const midRun = await runScript(cwd, ['--once', '--lang=ar'], {
+    ...envWithoutBooks,
+    AUTOMATION_CHECK_INTERVAL_MS: '0'
+  });
+  disableAfterSuggestCalls = -1;
+
+  check('mid-run stop exits cleanly', midRun.code, 0);
+  check('mid-run stop keeps the first book and drops the second', store.added.length, 1);
+  check('mid-run stop is reported as stopped', runReports[0]?.status, 'stopped');
+  check(
+    'mid-run stop names the dashboard as the reason',
+    String(runReports[0]?.stopReason).includes('admin dashboard'),
+    true
+  );
+
+  // --- 8. a stale deployment must not run blind --------------------------
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  store.added.length = 0;
+  store.counts = {};
+  runReports.length = 0;
+  dashboardEndpointMissing = true;
+
+  const stale = await runScript(cwd, ['--once'], env);
+  check('a missing switch endpoint refuses to run', store.added.length, 0);
+  check('the refusal explains itself', /refusing to run/.test(stale.output), true);
+
+  const forced = await runScript(cwd, ['--once', '--lang=ar'], { ...env, SKIP_DASHBOARD_SWITCH: 'true' });
+  check('SKIP_DASHBOARD_SWITCH allows a deliberate manual run', forced.code, 0);
+  check('the manual run added a book', store.added.length > 0, true);
+
+  dashboardEndpointMissing = false;
 
   await server.close();
   fs.rmSync(cwd, { recursive: true, force: true });

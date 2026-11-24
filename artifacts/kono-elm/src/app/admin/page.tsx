@@ -35,12 +35,27 @@ import {
   ExternalLink,
   Copy,
   Settings,
-  Send
+  Send,
+  Bot,
+  Power,
+  Clock
 } from 'lucide-react';
 import { searchBooks, type Book, getBookFiles } from '@/lib/archive-api';
 import { slugify, generateCategorySlug, generateEnglishSlug } from '@/lib/utils';
 import { translations, type Language } from '@/lib/translations';
 import DonationModal, { DonationSettings } from '@/components/DonationModal';
+
+interface AutomationSettingsState {
+  configured: boolean;
+  enabled: boolean;
+  booksPerCategory: number;
+  maxBooksPerRun: number;
+  minBookPages: number;
+  lastRunAt: string | null;
+  lastRunStatus: string | null;
+  lastRunSummary: Record<string, any> | null;
+  updatedAt: string | null;
+}
 
 interface SeoBook {
   slug: string;
@@ -116,7 +131,11 @@ interface DonorMessageRecord {
 export default function AdminDashboard() {
   const [lang, setLang] = useState<Language>('ar');
   const t = translations[lang];
-  const [adminTab, setAdminTab] = useState<'books' | 'donation_settings' | 'donations_log'>('books');
+  const [adminTab, setAdminTab] = useState<'books' | 'donation_settings' | 'donations_log' | 'automation'>('books');
+  const [automationSettings, setAutomationSettings] = useState<AutomationSettingsState | null>(null);
+  const [automationLoading, setAutomationLoading] = useState(false);
+  const [automationSaving, setAutomationSaving] = useState(false);
+  const [automationMessage, setAutomationMessage] = useState('');
 
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Book[]>([]);
@@ -308,14 +327,57 @@ export default function AdminDashboard() {
     fetchBookCounts();
   }, [lang, fetchCategories, fetchAuthors, fetchExistingBooks, fetchBookCounts]);
 
+  const loadAutomationSettings = useCallback(async () => {
+    setAutomationLoading(true);
+    setAutomationMessage('');
+    try {
+      const res = await fetch('/api/admin/automation', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        setAutomationSettings(data.settings);
+      } else {
+        setAutomationMessage(t.admin_automation_save_error);
+      }
+    } catch {
+      setAutomationMessage(t.admin_conn_error);
+    } finally {
+      setAutomationLoading(false);
+    }
+  }, [t]);
+
+  const saveAutomationSettings = useCallback(async (patch: Record<string, unknown>) => {
+    setAutomationSaving(true);
+    setAutomationMessage('');
+    try {
+      const res = await fetch('/api/admin/automation', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.settings) {
+        setAutomationSettings(data.settings);
+        setAutomationMessage(t.admin_automation_saved);
+      } else {
+        setAutomationMessage(data.error || t.admin_automation_save_error);
+      }
+    } catch {
+      setAutomationMessage(t.admin_conn_error);
+    } finally {
+      setAutomationSaving(false);
+    }
+  }, [t]);
+
   useEffect(() => {
-    if (adminTab === 'donation_settings') {
+    if (adminTab === 'automation') {
+      loadAutomationSettings();
+    } else if (adminTab === 'donation_settings') {
       fetchDonationSettings();
     } else if (adminTab === 'donations_log') {
       fetchDonationsList();
       fetchDonorMessages();
     }
-  }, [adminTab, fetchDonationSettings, fetchDonationsList, fetchDonorMessages]);
+  }, [adminTab, fetchDonationSettings, fetchDonationsList, fetchDonorMessages, loadAutomationSettings]);
 
   const handleFetchManagedBooks = useCallback(async (categorySlug: string) => {
     setIsLoadingManagedBooks(true);
@@ -835,6 +897,15 @@ export default function AdminDashboard() {
             >
               <Settings className="w-4 h-4" />
               <span>{t.admin_donation_settings}</span>
+            </button>
+            <button
+              onClick={() => setAdminTab('automation')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+                adminTab === 'automation' ? 'bg-gold-500 text-primary-950 shadow-md' : 'text-primary-100 hover:bg-white/10'
+              }`}
+            >
+              <Bot className="w-4 h-4" />
+              <span>{t.admin_tab_automation}</span>
             </button>
             <button
               onClick={() => setAdminTab('donations_log')}
@@ -2206,6 +2277,152 @@ export default function AdminDashboard() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Automation Tab */}
+      {adminTab === 'automation' && (
+        <section className="max-w-5xl mx-auto p-4 md:p-8 space-y-6">
+          <div className="bg-white rounded-3xl shadow-sm border border-gray-200 p-6 sm:p-8 space-y-6">
+            <div className="flex items-center gap-3">
+              <div className="p-3 bg-primary-50 text-primary-900 rounded-2xl border border-primary-200">
+                <Bot className="w-6 h-6 text-gold-600" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-primary-950">{t.admin_automation_title}</h2>
+                <p className="text-xs text-gray-500 mt-0.5">{t.admin_automation_subtitle}</p>
+              </div>
+            </div>
+
+            {automationLoading && !automationSettings ? (
+              <div className="flex items-center gap-2 text-sm text-gray-500">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                {t.loading}
+              </div>
+            ) : automationSettings ? (
+              <>
+                <div className={`rounded-2xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                  automationSettings.enabled ? 'bg-emerald-50 border-emerald-200' : 'bg-gray-50 border-gray-200'
+                }`}>
+                  <div className="flex items-center gap-3">
+                    <Power className={`w-6 h-6 ${automationSettings.enabled ? 'text-emerald-600' : 'text-gray-400'}`} />
+                    <div>
+                      <p className={`font-bold ${automationSettings.enabled ? 'text-emerald-900' : 'text-gray-700'}`}>
+                        {automationSettings.enabled ? t.admin_automation_enabled : t.admin_automation_disabled}
+                      </p>
+                      <p className="text-xs text-gray-500 mt-0.5">{t.admin_automation_runner_hint}</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => saveAutomationSettings({ enabled: !automationSettings.enabled })}
+                    disabled={automationSaving || !automationSettings.configured}
+                    className={`px-6 py-3 rounded-xl font-bold text-sm transition-all disabled:opacity-50 ${
+                      automationSettings.enabled
+                        ? 'bg-red-600 text-white hover:bg-red-700'
+                        : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    }`}
+                  >
+                    {automationSaving
+                      ? t.admin_automation_saving
+                      : automationSettings.enabled ? t.admin_automation_toggle_off : t.admin_automation_toggle_on}
+                  </button>
+                </div>
+
+                {!automationSettings.configured && (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex items-start gap-2 text-xs text-amber-900">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{t.admin_automation_needs_migration}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">{t.admin_automation_books_per_section}</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={automationSettings.booksPerCategory}
+                      onChange={(e) => setAutomationSettings({ ...automationSettings, booksPerCategory: Number(e.target.value) })}
+                      className="w-full px-4 py-2 rounded-xl border border-gray-300 text-sm focus:ring-2 focus:ring-primary-500 outline-none bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">{t.admin_automation_max_per_run}</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={automationSettings.maxBooksPerRun}
+                      onChange={(e) => setAutomationSettings({ ...automationSettings, maxBooksPerRun: Number(e.target.value) })}
+                      className="w-full px-4 py-2 rounded-xl border border-gray-300 text-sm focus:ring-2 focus:ring-primary-500 outline-none bg-white"
+                    />
+                    <p className="text-[10px] text-gray-400 mt-1">{t.admin_automation_max_per_run_hint}</p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">{t.admin_automation_min_pages}</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={automationSettings.minBookPages}
+                      onChange={(e) => setAutomationSettings({ ...automationSettings, minBookPages: Number(e.target.value) })}
+                      className="w-full px-4 py-2 rounded-xl border border-gray-300 text-sm focus:ring-2 focus:ring-primary-500 outline-none bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    onClick={() => saveAutomationSettings({
+                      booksPerCategory: automationSettings.booksPerCategory,
+                      maxBooksPerRun: automationSettings.maxBooksPerRun,
+                      minBookPages: automationSettings.minBookPages
+                    })}
+                    disabled={automationSaving || !automationSettings.configured}
+                    className="flex items-center gap-2 px-6 py-2.5 bg-primary-900 text-white rounded-xl font-bold text-sm hover:bg-primary-800 disabled:opacity-50"
+                  >
+                    <Save className="w-4 h-4" />
+                    {automationSaving ? t.admin_automation_saving : t.admin_automation_save}
+                  </button>
+                  {automationMessage && (
+                    <span className="text-xs font-bold text-gray-600 flex items-center gap-1">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      {automationMessage}
+                    </span>
+                  )}
+                </div>
+
+                <div className="rounded-2xl bg-gray-50 border border-gray-200 p-5 space-y-2">
+                  <p className="text-xs font-bold text-gray-500 flex items-center gap-2">
+                    <Clock className="w-4 h-4" />
+                    {t.admin_automation_last_run}
+                  </p>
+                  {automationSettings.lastRunAt ? (
+                    <div className="text-sm text-gray-800 space-y-1">
+                      <p className="font-bold">
+                        {automationSettings.lastRunStatus === 'completed' && t.admin_automation_status_completed}
+                        {automationSettings.lastRunStatus === 'stopped' && t.admin_automation_status_stopped}
+                        {automationSettings.lastRunStatus === 'failed' && t.admin_automation_status_failed}
+                        {automationSettings.lastRunStatus === 'disabled' && t.admin_automation_status_disabled}
+                      </p>
+                      <p className="text-xs text-gray-500" dir="ltr">
+                        {new Date(automationSettings.lastRunAt).toLocaleString(lang === 'ar' ? 'ar' : 'en')}
+                      </p>
+                      {automationSettings.lastRunSummary && (
+                        <p className="text-xs text-gray-600">
+                          {t.admin_automation_added}: {Number(automationSettings.lastRunSummary.added || 0)} · {lang === 'ar' ? 'الأقسام' : 'sections'}: {Number(automationSettings.lastRunSummary.sections || 0)}
+                          {automationSettings.lastRunSummary.stopReason ? ` · ${automationSettings.lastRunSummary.stopReason}` : ''}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-gray-500">{t.admin_automation_never_run}</p>
+                  )}
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-gray-500">{t.admin_automation_save_error}</p>
+            )}
+          </div>
+        </section>
       )}
     </div>
   );

@@ -133,10 +133,13 @@ const config = {
   // The first run is deliberately 1 book per section; raise to 3 with
   // BOOKS_PER_CATEGORY=3 (or --books=3) once the daily report looks right.
   booksPerSection: int(options.get('books') ?? process.env.BOOKS_PER_CATEGORY, 1),
+  booksPerSectionFromEnv: Boolean(options.get('books') ?? process.env.BOOKS_PER_CATEGORY),
   maxBooksPerRun: int(process.env.MAX_BOOKS_PER_RUN, 0),
   batchSize: int(process.env.BATCH_SIZE, 2),
   maxSearchPages: int(process.env.MAX_SEARCH_PAGES, 6),
   exhaustAfterEmptyScans: int(process.env.EXHAUST_AFTER_EMPTY_SCANS, 3),
+  // How often the dashboard switch is re-read during a sweep.
+  enabledCheckIntervalMs: int(process.env.AUTOMATION_CHECK_INTERVAL_MS, 15000),
   allowCrossLanguage: process.env.ALLOW_CROSS_LANGUAGE_DUPLICATES === 'true',
   allowSectionMove: process.env.ALLOW_SECTION_MOVE === 'true',
   langs: (options.get('lang') ?? process.env.LANGS ?? 'ar,en')
@@ -152,6 +155,8 @@ const config = {
 };
 
 let sessionCookie = '';
+let dashboardControls = false;
+let lastEnabledCheck = 0;
 let consecutiveAiFailures = 0;
 let booksAddedThisRun = 0;
 let stopReason: string | null = null;
@@ -188,10 +193,91 @@ class HttpError extends Error {
 
 class StopRequested extends Error {}
 
+interface RemoteSettings {
+  configured: boolean;
+  enabled: boolean;
+  booksPerCategory: number;
+  maxBooksPerRun: number;
+  minBookPages: number;
+}
+
+async function fetchRemoteSettings(): Promise<RemoteSettings | null> {
+  try {
+    const response = await request<{ settings: RemoteSettings }>('/api/admin/automation');
+    return response?.settings ?? null;
+  } catch (error: any) {
+    log(`  ! could not read the dashboard switch (${error?.message || error}); continuing with env defaults`);
+    return null;
+  }
+}
+
+/**
+ * The dashboard switch is authoritative: when it is off the run does nothing,
+ * and when it is turned off mid-run the next check aborts the sweep.
+ */
+async function applyRemoteSettings(): Promise<boolean> {
+  if (process.env.SKIP_DASHBOARD_SWITCH === 'true') {
+    log('Dashboard switch check skipped (SKIP_DASHBOARD_SWITCH=true)');
+    return true;
+  }
+
+  const settings = await fetchRemoteSettings();
+  if (!settings) {
+    // Fail closed: without the switch a stale deployment would add books while
+    // the dashboard says the automation is off.
+    log(
+      'Cannot read the dashboard switch (the admin API is missing or unreachable); refusing to run. ' +
+      'Deploy the current build, or set SKIP_DASHBOARD_SWITCH=true for a deliberate manual run.'
+    );
+    return false;
+  }
+
+  if (!settings.configured) {
+    log('Dashboard switch table is missing (run scripts/automation_settings.sql); using env defaults');
+    return true;
+  }
+
+  dashboardControls = true;
+
+  if (!settings.enabled) {
+    log('Automation is OFF in the admin dashboard; nothing to do');
+    return false;
+  }
+
+  if (!config.booksPerSectionFromEnv) {
+    config.booksPerSection = settings.booksPerCategory;
+    log(`Using the dashboard value: ${config.booksPerSection} book(s) per section`);
+  }
+  if (config.maxBooksPerRun === 0 && settings.maxBooksPerRun > 0) {
+    config.maxBooksPerRun = settings.maxBooksPerRun;
+    log(`Using the dashboard value: max ${config.maxBooksPerRun} book(s) per run`);
+  }
+  if (!process.env.MIN_BOOK_PAGES) {
+    process.env.MIN_BOOK_PAGES = String(settings.minBookPages);
+  }
+
+  return true;
+}
+
+async function refreshEnabledFlag(): Promise<void> {
+  if (!dashboardControls) return;
+  if (Date.now() - lastEnabledCheck < config.enabledCheckIntervalMs) return;
+  lastEnabledCheck = Date.now();
+
+  const settings = await fetchRemoteSettings().catch(() => null);
+  if (!settings?.configured) return;
+
+  if (!settings.enabled) {
+    stopReason = 'stopped from the admin dashboard';
+    throw new StopRequested(stopReason);
+  }
+}
+
 async function stopRequested(): Promise<void> {
   try {
     await fs.access(STOP_FILE);
   } catch {
+    await refreshEnabledFlag();
     return;
   }
   stopReason = 'stop file present';
@@ -209,6 +295,37 @@ async function ensureCanContinue(): Promise<void> {
     throw new StopRequested(stopReason);
   }
   await stopRequested();
+}
+
+async function postRunReport(
+  status: 'completed' | 'stopped' | 'failed' | 'disabled',
+  state?: RunState
+): Promise<void> {
+  if (config.dryRun || !sessionCookie || !dashboardControls) return;
+
+  const sections = state ? Object.values(state.sections) : [];
+  const exhausted = state
+    ? Object.entries(state.sections).filter(([, value]) => value.exhausted).map(([key]) => key)
+    : [];
+
+  try {
+    await request('/api/admin/automation', {
+      method: 'POST',
+      body: {
+        status,
+        day: dayKey(),
+        added: booksAddedThisRun,
+        fallback: sections.reduce((total, section) => total + section.fallbackIds.length, 0),
+        skipped: sections.reduce((total, section) => total + section.skipped, 0),
+        failed: sections.reduce((total, section) => total + section.failed, 0),
+        sections: sections.filter((section) => section.completedAt).length,
+        exhausted,
+        stopReason
+      }
+    });
+  } catch (error: any) {
+    log(`  ! could not report the run to the dashboard: ${error?.message || error}`);
+  }
 }
 
 async function request<T>(
@@ -738,6 +855,8 @@ async function sweep(): Promise<void> {
     `Sweep finished: ${processed} section(s) visited, ${booksAddedThisRun} book(s) added ` +
     `(limit ${config.maxBooksPerRun || 'none'})`
   );
+
+  await postRunReport(stopReason ? 'stopped' : 'completed', state);
 }
 
 const REASON_LABELS: Record<string, string> = {
@@ -855,7 +974,14 @@ async function main(): Promise<void> {
   await stopRequested();
   await login();
 
+  const startSweep = async (): Promise<boolean> => {
+    if (await applyRemoteSettings()) return true;
+    await postRunReport('disabled');
+    return false;
+  };
+
   if (config.once) {
+    if (!(await startSweep())) return;
     await sweep();
     return;
   }
@@ -873,6 +999,13 @@ async function main(): Promise<void> {
       continue;
     }
 
+    if (!(await startSweep())) {
+      const waitMs = msUntilNextRun();
+      log(`Automation is off. Sleeping ${Math.round(waitMs / 60000)} minute(s) until ${config.runAtUtc} UTC`);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      continue;
+    }
+
     await sweep();
     booksAddedThisRun = 0;
   }
@@ -883,8 +1016,9 @@ process.on('SIGINT', () => {
   process.exit(130);
 });
 
-main().catch((error: any) => {
+main().catch(async (error: any) => {
   log(`Aborted: ${error?.message || error}`);
+  await postRunReport('failed').catch(() => undefined);
   process.exit(1);
 });
 

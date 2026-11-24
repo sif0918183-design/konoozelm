@@ -83,9 +83,22 @@ ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once
 - Runtime files (git-ignored, in `.automation/`): `state.json`,
   `logs/<day>.log`, `reports/<day>.md`, and the `STOP` kill switch.
 - State is per UTC day; a completed day starts again when the day changes.
+- The admin dashboard switch wins: the script reads
+  `GET /api/admin/automation` after login and does nothing while it is off, and
+  re-reads it every `AUTOMATION_CHECK_INTERVAL_MS` (15s) so turning it off stops
+  a running sweep before the next write. It posts the outcome back with `POST`
+  (completed / stopped / failed / disabled) for the dashboard's "last run" card.
+  If the switch cannot be read at all (old deployment, network) the run refuses
+  to start; `SKIP_DASHBOARD_SWITCH=true` is the deliberate override for manual
+  runs.
+- Daily runner: `.github/workflows/auto-add-books.yml` (03:15 UTC, manual
+  `workflow_dispatch` too). It only needs the `ADMIN_PASSWORD` secret; the
+  switch, the caps and the settings come from the dashboard.
 
 ## Database
 
+- `scripts/automation_settings.sql` creates the dashboard switch table
+  (`automation_settings`, one row, `enabled` defaults to false).
 - `scripts/fix_seo_books_unique_lang.sql` must be applied (Supabase SQL editor)
   before the same Archive.org item can live in both editions. It backs the table
   up first. No env var is required: `saveSeoBook` upserts on `(archive_id, lang)`
