@@ -10,6 +10,7 @@ import BookCard from '@/components/BookCard';
 export const revalidate = 600;
 import { generateEnglishSlug, getSiteUrl, isAuthorUnknown } from '@/lib/utils';
 import { getShortSlug, isNewDeterministicSlug, extractSuffix } from '@/lib/slug-utils';
+import { languageAlternates } from '@/lib/alternates';
 import { translations } from '@/lib/translations';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import { generateBookDescription } from '@/lib/groq';
@@ -91,19 +92,27 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const siteUrl = getSiteUrl();
 
-  const arIdeal = getShortSlug(title || archiveDetails?.title || '', archiveId, 'ar');
   const enIdeal = getShortSlug(title || archiveDetails?.title || '', archiveId, 'en');
+  const canonicalPath = `/en/book/${encodeURIComponent(seoBook?.new_slug || enIdeal)}`;
+  // The Arabic edition has its own slug and may not exist at all, so the
+  // alternate is only published when that row is really there.
+  const arabicEdition = archiveId ? await getBookByArchiveId(archiveId, 'ar') : undefined;
+  const arabicPath = arabicEdition
+    ? `/book/${encodeURIComponent(
+        arabicEdition.new_slug || getShortSlug(arabicEdition.title, arabicEdition.archiveId, 'ar')
+      )}`
+    : undefined;
 
   return {
     title,
     description: description.substring(0, 160),
     alternates: {
-      canonical: `${siteUrl}/en/book/${encodeURIComponent(seoBook?.new_slug || enIdeal)}`,
-      languages: {
-        'ar': `${siteUrl}/book/${encodeURIComponent(seoBook?.new_slug || arIdeal)}`,
-        'en': `${siteUrl}/en/book/${encodeURIComponent(seoBook?.new_slug || enIdeal)}`,
-        'x-default': `${siteUrl}/en/book/${encodeURIComponent(seoBook?.new_slug || enIdeal)}`,
-      },
+      canonical: `${siteUrl}${canonicalPath}`,
+      languages: languageAlternates({
+        siteUrl,
+        lang: 'en',
+        paths: { ar: arabicPath, en: canonicalPath }
+      }),
     },
     openGraph: {
       title: seoBook?.title || archiveDetails?.title,

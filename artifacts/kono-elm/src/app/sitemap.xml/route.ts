@@ -4,6 +4,17 @@ import { getSiteUrl } from '@/lib/utils';
 
 export const revalidate = 3600; // Cache sitemap for 1 hour for fast TTFB
 
+/**
+ * A book never changes once it is stored, so its creation date is an honest
+ * <lastmod>. Without it Google has no way to tell the three books added this
+ * morning from the two thousand that have been listed for months.
+ */
+function lastmod(value?: string): string {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : `\n    <lastmod>${date.toISOString()}</lastmod>`;
+}
+
 export async function GET() {
   const BASE_URL = getSiteUrl();
 
@@ -43,7 +54,7 @@ export async function GET() {
   </url>`).join('')}
   ${arBooks.map(book => `
   <url>
-    <loc>${BASE_URL}/book/${encodeURIComponent(book.new_slug || getShortSlug(book.title, book.archiveId, 'ar'))}</loc>
+    <loc>${BASE_URL}/book/${encodeURIComponent(book.new_slug || getShortSlug(book.title, book.archiveId, 'ar'))}</loc>${lastmod(book.created_at)}
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>`).join('')}
@@ -73,7 +84,7 @@ export async function GET() {
   </url>`).join('')}
   ${enBooks.map(book => `
   <url>
-    <loc>${BASE_URL}/en/book/${encodeURIComponent(book.new_slug || getShortSlug(book.title, book.archiveId, 'en'))}</loc>
+    <loc>${BASE_URL}/en/book/${encodeURIComponent(book.new_slug || getShortSlug(book.title, book.archiveId, 'en'))}</loc>${lastmod(book.created_at)}
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>`).join('')}

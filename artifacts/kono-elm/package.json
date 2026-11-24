@@ -13,7 +13,8 @@
     "auto:add": "tsx scripts/auto-add-books.ts",
     "test:automation": "tsx scripts/test-automation-run.ts",
     "test:keys": "tsx scripts/test-groq-keys.ts",
-    "auto:harvest": "tsx scripts/harvest-pool.ts"
+    "auto:harvest": "tsx scripts/harvest-pool.ts",
+    "test:seo": "tsx scripts/test-seo-alternates.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.47.10",

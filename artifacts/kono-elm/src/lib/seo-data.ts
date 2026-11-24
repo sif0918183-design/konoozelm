@@ -3,6 +3,7 @@ import { getDeterministicSuffix, getShortSlug } from './slug-utils';
 
 export interface SeoBook {
   slug: string;
+  created_at?: string;
   new_slug?: string;
   title: string;
   author: string;

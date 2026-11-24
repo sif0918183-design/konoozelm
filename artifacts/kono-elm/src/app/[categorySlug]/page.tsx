@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen, ChevronRight } from 'lucide-react';
 import { getCategoryBySlug, getBooksByCategory } from '@/lib/seo-data';
+import { languageAlternates } from '@/lib/alternates';
 import SearchStateCleaner from '@/components/SearchStateCleaner';
 import BookCard from '@/components/BookCard';
 import { translations } from '@/lib/translations';
@@ -32,11 +33,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: category.description.substring(0, 160),
     alternates: {
       canonical: `${siteUrl}/${params.categorySlug}`,
-      languages: {
-        'ar': `${siteUrl}/${params.categorySlug}`,
-        'en': `${siteUrl}/en/${params.categorySlug}`,
-        'x-default': `${siteUrl}/${params.categorySlug}`,
-      },
+      // Sections are separate rows per edition with unrelated slugs, so there is
+      // no alternate to point at: /en/<arabic-slug> answered 404 for all of them.
+      languages: languageAlternates({
+        siteUrl,
+        lang: 'ar',
+        paths: { ar: `/${params.categorySlug}` }
+      }),
     },
   };
 }
