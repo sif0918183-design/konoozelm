@@ -1,0 +1,890 @@
+/**
+ * auto-add-books — unattended book pipeline for the admin dashboard.
+ *
+ * One sweep = walk every section (Arabic and English editions), add books to
+ * each, then stop and wait for the next day.
+ *
+ * It uses the same admin endpoints the dashboard uses:
+ *   POST /api/admin/auth        → session cookie
+ *   GET  /api/admin/categories  → section list per edition
+ *   POST /api/admin/suggest     → Archive.org candidates (language-gated + paged)
+ *   POST /api/admin/books/bulk  → real insert (AI description, DB write)
+ *
+ * Safety rules:
+ *   - language must match the edition (re-checked locally against Archive.org metadata)
+ *   - completeness is lenient by default (BOOK_COMPLETENESS=strict tightens it): only
+ *     explicitly incomplete items, empty scans, unreadable items and scans below
+ *     MIN_BOOK_PAGES (default 5) are rejected
+ *   - a book already in this section is skipped
+ *   - a book in another section of the same edition is skipped (would move it)
+ *   - a book already in the other edition is skipped until the (archive_id, lang)
+ *     migration is applied: set ALLOW_CROSS_LANGUAGE_DUPLICATES=true and
+ *     SEO_BOOKS_UNIQUE_SCOPE=archive_lang on the server afterwards
+ *
+ * Usage:
+ *   ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once
+ *   ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once --dry-run
+ *   ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once --lang=ar \
+ *       --category=القرآن-الكريم-وعلومه --books=1
+ *   ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --daily
+ *
+ * Emergency stop: create the stop file (default .automation/STOP) and the run
+ * halts before the next book or section. MAX_BOOKS_PER_RUN caps a whole sweep.
+ */
+
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import {
+  completenessMode,
+  evaluateLanguage,
+  isCompleteCopy,
+  minBookPages,
+  type LibraryLang
+} from '../src/lib/book-gates';
+
+interface Category {
+  slug: string;
+  title: string;
+  display_order?: number;
+  created_at?: string;
+}
+
+interface Suggestion {
+  id: string;
+  title: string;
+  author?: string;
+  language?: string;
+  isExisting?: boolean;
+  isExistingElsewhere?: boolean;
+  feedbackStatus?: string | null;
+}
+
+interface SuggestResponse {
+  suggestions: Suggestion[];
+  stats?: { totalResults?: number; page?: number; hasMore?: boolean };
+}
+
+interface BulkResult {
+  id: string;
+  status: 'success' | 'skipped' | 'error';
+  reason?: string;
+  message?: string;
+  usedFallback?: boolean;
+}
+
+interface SectionDetail {
+  id: string;
+  title?: string;
+  status: 'success' | 'skipped' | 'error' | 'dry-run';
+  reason?: string;
+  usedFallback?: boolean;
+}
+
+interface SectionState {
+  added: number;
+  skipped: number;
+  failed: number;
+  ids: string[];
+  fallbackIds: string[];
+  emptyScans: number;
+  exhausted?: boolean;
+  exhaustedAt?: string;
+  details: SectionDetail[];
+  completedAt?: string;
+  lastScanAt?: string;
+}
+
+interface RunState {
+  version: 1;
+  day: string;
+  sections: Record<string, SectionState>;
+  sweepStartedAt?: string;
+  sweepCompletedAt?: string;
+  sweepStopReason?: string;
+  booksAdded: number;
+}
+
+const flags = new Set(
+  process.argv.slice(2).filter((arg) => arg.startsWith('--') && !arg.includes('='))
+);
+
+const options = new Map<string, string>(
+  process.argv
+    .slice(2)
+    .filter((arg) => arg.startsWith('--') && arg.includes('='))
+    .map((arg) => {
+      const [key, ...rest] = arg.replace(/^--/, '').split('=');
+      return [key, rest.join('=')];
+    })
+);
+
+function int(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.trunc(parsed) : fallback;
+}
+
+const WORK_DIR = path.resolve(process.cwd(), '.automation');
+const STATE_FILE = path.join(WORK_DIR, 'state.json');
+const STOP_FILE = process.env.STOP_FILE || path.join(WORK_DIR, 'STOP');
+
+const config = {
+  baseUrl: (process.env.BASE_URL || 'https://hudalibrary.com').replace(/\/+$/, ''),
+  password: process.env.ADMIN_PASSWORD || '',
+  // The first run is deliberately 1 book per section; raise to 3 with
+  // BOOKS_PER_CATEGORY=3 (or --books=3) once the daily report looks right.
+  booksPerSection: int(options.get('books') ?? process.env.BOOKS_PER_CATEGORY, 1),
+  maxBooksPerRun: int(process.env.MAX_BOOKS_PER_RUN, 0),
+  batchSize: int(process.env.BATCH_SIZE, 2),
+  maxSearchPages: int(process.env.MAX_SEARCH_PAGES, 6),
+  exhaustAfterEmptyScans: int(process.env.EXHAUST_AFTER_EMPTY_SCANS, 3),
+  allowCrossLanguage: process.env.ALLOW_CROSS_LANGUAGE_DUPLICATES === 'true',
+  allowSectionMove: process.env.ALLOW_SECTION_MOVE === 'true',
+  langs: (options.get('lang') ?? process.env.LANGS ?? 'ar,en')
+    .split(',')
+    .map((lang) => lang.trim())
+    .filter(Boolean) as LibraryLang[],
+  onlyCategory: options.get('category') ?? process.env.ONLY_CATEGORIES ?? '',
+  runAtUtc: process.env.RUN_AT_UTC || '03:15',
+  requestTimeoutMs: int(process.env.REQUEST_TIMEOUT_MS, 180000),
+  dryRun: flags.has('--dry-run'),
+  once: flags.has('--once'),
+  daily: flags.has('--daily')
+};
+
+let sessionCookie = '';
+let consecutiveAiFailures = 0;
+let booksAddedThisRun = 0;
+let stopReason: string | null = null;
+// Dry runs keep their findings in memory so they never pollute today's state.
+let dryRunSections: Record<string, SectionState> = {};
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function dayKey(date = new Date()): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function log(message: string): void {
+  const line = `[${nowIso()}] ${message}`;
+  console.log(line);
+  void fs
+    .mkdir(path.join(WORK_DIR, 'logs'), { recursive: true })
+    .then(() => fs.appendFile(path.join(WORK_DIR, 'logs', `${dayKey()}.log`), `${line}\n`))
+    .catch(() => undefined);
+}
+
+class HttpError extends Error {
+  status: number;
+  body: unknown;
+
+  constructor(status: number, body: unknown, message: string) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+class StopRequested extends Error {}
+
+async function stopRequested(): Promise<void> {
+  try {
+    await fs.access(STOP_FILE);
+  } catch {
+    return;
+  }
+  stopReason = 'stop file present';
+  throw new StopRequested(`Stop file found at ${STOP_FILE}; halting.`);
+}
+
+function budgetReached(): boolean {
+  return config.maxBooksPerRun > 0 && booksAddedThisRun >= config.maxBooksPerRun;
+}
+
+async function ensureCanContinue(): Promise<void> {
+  if (stopReason) throw new StopRequested(stopReason);
+  if (budgetReached()) {
+    stopReason = `MAX_BOOKS_PER_RUN=${config.maxBooksPerRun} reached`;
+    throw new StopRequested(stopReason);
+  }
+  await stopRequested();
+}
+
+async function request<T>(
+  pathname: string,
+  init: { method?: string; body?: unknown; authenticated?: boolean } = {}
+): Promise<T> {
+  const url = `${config.baseUrl}${pathname}`;
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (init.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (init.authenticated !== false && sessionCookie) headers.Cookie = sessionCookie;
+
+  let lastError: unknown = null;
+
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), config.requestTimeoutMs);
+
+    try {
+      const response = await fetch(url, {
+        method: init.method || (init.body === undefined ? 'GET' : 'POST'),
+        headers,
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+        signal: controller.signal
+      });
+
+      const text = await response.text();
+      const parsed = text ? JSON.parse(text) : null;
+
+      if (!response.ok) {
+        const retryable = response.status === 429 || response.status >= 500;
+        if (retryable && attempt < 3) {
+          const waitMs = 5000 * attempt;
+          log(`  ! HTTP ${response.status} on ${pathname}, retrying in ${waitMs}ms`);
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
+          continue;
+        }
+        throw new HttpError(response.status, parsed, `HTTP ${response.status} ${pathname}`);
+      }
+
+      return parsed as T;
+    } catch (error: any) {
+      lastError = error;
+      if (error instanceof HttpError) throw error;
+      if (attempt < 3) {
+        log(`  ! network error on ${pathname} (${error?.message || error}), retrying`);
+        await new Promise((resolve) => setTimeout(resolve, 3000 * attempt));
+        continue;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+async function login(): Promise<void> {
+  if (!config.password) {
+    throw new Error('ADMIN_PASSWORD is required (export it in the environment)');
+  }
+
+  const response = await fetch(`${config.baseUrl}/api/admin/auth`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: config.password })
+  });
+
+  if (response.status === 429) {
+    throw new Error('Login throttled by the server (HTTP 429). Wait for the window to expire.');
+  }
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`Login failed (HTTP ${response.status}). ${body.slice(0, 200)}`);
+  }
+
+  const headers = response.headers as any;
+  const rawCookies: string[] = typeof headers.getSetCookie === 'function'
+    ? headers.getSetCookie()
+    : [response.headers.get('set-cookie') || ''];
+  const session = rawCookies.find((cookie) => cookie.includes('admin_session'));
+
+  if (!session) throw new Error('Login succeeded but no admin_session cookie was returned');
+  sessionCookie = session.split(';')[0].trim();
+  log(`Logged in to ${config.baseUrl}`);
+}
+
+async function fetchCategories(lang: LibraryLang): Promise<Category[]> {
+  const categories = await request<Category[]>(`/api/admin/categories?lang=${lang}`, {
+    authenticated: false
+  });
+  return [...categories].sort((a, b) => {
+    const order = (a.display_order ?? 0) - (b.display_order ?? 0);
+    if (order !== 0) return order;
+    const created = String(a.created_at || '').localeCompare(String(b.created_at || ''));
+    if (created !== 0) return created;
+    return a.slug.localeCompare(b.slug);
+  });
+}
+
+interface ArchiveMeta {
+  title: string;
+  description: string;
+  language: string;
+  imagecount?: number;
+  fileCount: number;
+}
+
+async function archiveMetadata(id: string): Promise<ArchiveMeta | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch(`https://archive.org/metadata/${encodeURIComponent(id)}`, {
+      signal: controller.signal
+    });
+    if (!response.ok) return null;
+
+    const data: any = await response.json();
+    const metadata = data.metadata || {};
+    const files: any[] = Array.isArray(data.files) ? data.files : [];
+    const imagecount = Number(metadata.imagecount);
+
+    return {
+      title: String(metadata.title || ''),
+      description: String(metadata.description || ''),
+      language: String(metadata.language || ''),
+      imagecount: Number.isFinite(imagecount) && imagecount > 0 ? imagecount : undefined,
+      fileCount: files.filter((file) => file && file.name && file.source !== 'metadata').length
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function categoryCounts(lang: LibraryLang): Promise<Record<string, number>> {
+  const data = await request<{ total: number; categoryCounts: Record<string, number> }>(
+    `/api/admin/books?lang=${lang}&counts=true`
+  );
+  return data?.categoryCounts || {};
+}
+
+interface PreflightResult {
+  ok: boolean;
+  reason?: string;
+  title?: string;
+}
+
+/**
+ * Existence guard that also works against a deployment without the new suggest
+ * fields: the archiveId lookup is public and reports the stored row.
+ */
+async function existingBookRow(id: string): Promise<{ lang?: string; category_slug?: string } | null> {
+  try {
+    const row = await request<any>(`/api/admin/books?archiveId=${encodeURIComponent(id)}`, {
+      authenticated: false
+    });
+    return row && row.archive_id ? row : null;
+  } catch {
+    return null;
+  }
+}
+
+async function preflight(
+  suggestion: Suggestion,
+  lang: LibraryLang,
+  categorySlug: string
+): Promise<PreflightResult> {
+  const meta = await archiveMetadata(suggestion.id);
+  if (!meta) return { ok: false, reason: 'metadata-unavailable' };
+
+  const candidate = {
+    title: meta.title || suggestion.title,
+    description: meta.description,
+    language: meta.language || suggestion.language || '',
+    imagecount: meta.imagecount
+  };
+
+  const languageVerdict = evaluateLanguage(candidate, lang);
+  if (!languageVerdict.ok) {
+    return { ok: false, reason: `${languageVerdict.code}:${languageVerdict.detail || ''}` };
+  }
+
+  const completeness = isCompleteCopy(candidate, {
+    mode: completenessMode(),
+    minPages: minBookPages(),
+    fileCount: meta.fileCount
+  });
+  if (!completeness.complete) {
+    return { ok: false, reason: `${completeness.code}:${completeness.detail || ''}` };
+  }
+
+  const existing = await existingBookRow(suggestion.id);
+  if (existing) {
+    const storedLang = existing.lang || 'ar';
+    if (storedLang !== lang && !config.allowCrossLanguage) {
+      return { ok: false, reason: 'exists-in-other-language' };
+    }
+    if (
+      storedLang === lang &&
+      existing.category_slug &&
+      existing.category_slug !== categorySlug &&
+      !config.allowSectionMove
+    ) {
+      return { ok: false, reason: 'exists-in-other-section' };
+    }
+  }
+
+  return { ok: true, title: candidate.title };
+}
+
+async function suggest(
+  lang: LibraryLang,
+  category: Category,
+  page: number,
+  query?: string
+): Promise<SuggestResponse> {
+  return request<SuggestResponse>('/api/admin/suggest', {
+    method: 'POST',
+    body: {
+      category: category.title,
+      categorySlug: category.slug,
+      query: query || category.title,
+      lang,
+      page
+    }
+  });
+}
+
+async function bulkAdd(
+  lang: LibraryLang,
+  category: Category,
+  books: Suggestion[]
+): Promise<{ results: BulkResult[] }> {
+  return request<{ results: BulkResult[] }>('/api/admin/books/bulk', {
+    method: 'POST',
+    body: {
+      books: books.map((book) => ({
+        id: book.id,
+        title: book.title,
+        author: book.author
+      })),
+      category: category.title,
+      categorySlug: category.slug,
+      lang
+    }
+  });
+}
+
+function emptySection(): SectionState {
+  return {
+    added: 0,
+    skipped: 0,
+    failed: 0,
+    ids: [],
+    fallbackIds: [],
+    emptyScans: 0,
+    details: []
+  };
+}
+
+async function loadState(): Promise<RunState> {
+  const fresh = (): RunState => ({
+    version: 1,
+    day: dayKey(),
+    sections: {},
+    sweepStartedAt: nowIso(),
+    booksAdded: 0
+  });
+
+  try {
+    const raw = await fs.readFile(STATE_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as RunState;
+    if (parsed.day !== dayKey()) return fresh();
+    return { ...fresh(), ...parsed, sections: parsed.sections || {} };
+  } catch {
+    return fresh();
+  }
+}
+
+async function saveState(state: RunState): Promise<void> {
+  await fs.mkdir(WORK_DIR, { recursive: true });
+  state.booksAdded = booksAddedThisRun;
+  await fs.writeFile(STATE_FILE, JSON.stringify(state, null, 2));
+}
+
+/**
+ * Fills one section up to `remaining` books. Candidates that fail any gate are
+ * recorded with their reason so the daily report shows exactly what was
+ * rejected and why.
+ */
+async function fillSection(
+  lang: LibraryLang,
+  category: Category,
+  remaining: number,
+  state: RunState,
+  sectionState: SectionState
+): Promise<number> {
+  const key = `${lang}:${category.slug}`;
+  const tried = new Set<string>(sectionState.details.map((detail) => detail.id));
+  let page = 1;
+  let added = 0;
+  let rejectedBatches = 0;
+  let sawCandidates = false;
+
+  const countsBefore = await categoryCounts(lang);
+
+  while (added < remaining && page <= config.maxSearchPages) {
+    await stopRequested();
+    if (budgetReached()) break;
+
+    const response = await suggest(lang, category, page);
+    sectionState.lastScanAt = nowIso();
+
+    const pool = (response.suggestions || []).filter((suggestion) => {
+      if (!suggestion.id || tried.has(suggestion.id)) return false;
+      if (suggestion.isExisting || suggestion.feedbackStatus === 'selected') return false;
+      if (suggestion.feedbackStatus === 'rejected') return false;
+      if (suggestion.isExistingElsewhere && !config.allowSectionMove) return false;
+      return true;
+    });
+
+    if (pool.length === 0) {
+      if (response.stats?.hasMore && page < config.maxSearchPages) {
+        page++;
+        continue;
+      }
+      break;
+    }
+
+    sawCandidates = true;
+
+    const budgetLeft = config.maxBooksPerRun > 0
+      ? config.maxBooksPerRun - booksAddedThisRun
+      : Number.MAX_SAFE_INTEGER;
+    const needed = Math.min(remaining - added, budgetLeft);
+    if (needed <= 0) break;
+
+    const batch = pool.slice(0, Math.min(needed, Math.max(1, config.batchSize)));
+
+    const accepted: Suggestion[] = [];
+    for (const suggestion of batch) {
+      await stopRequested();
+      const verdict = await preflight(suggestion, lang, category.slug);
+      if (verdict.ok) {
+        accepted.push({ ...suggestion, title: verdict.title || suggestion.title });
+      } else {
+        tried.add(suggestion.id);
+        sectionState.skipped++;
+        sectionState.details.push({
+          id: suggestion.id,
+          title: suggestion.title,
+          status: 'skipped',
+          reason: `preflight:${verdict.reason}`
+        });
+        log(`  - reject ${suggestion.id} (${verdict.reason})`);
+      }
+    }
+
+    if (accepted.length === 0) {
+      if (++rejectedBatches > config.maxSearchPages) break;
+      continue;
+    }
+    rejectedBatches = 0;
+
+    if (config.dryRun) {
+      for (const suggestion of accepted) {
+        tried.add(suggestion.id);
+        log(`  · would add ${suggestion.id} — ${suggestion.title}`);
+        sectionState.details.push({
+          id: suggestion.id,
+          title: suggestion.title,
+          status: 'dry-run'
+        });
+      }
+      added += accepted.length;
+      continue;
+    }
+
+    const { results } = await bulkAdd(lang, category, accepted);
+    for (const result of results || []) {
+      tried.add(result.id);
+      const suggestion = accepted.find((item) => item.id === result.id);
+
+      if (result.status === 'success') {
+        added++;
+        booksAddedThisRun++;
+        sectionState.ids.push(result.id);
+        consecutiveAiFailures = 0;
+
+        if (result.usedFallback) {
+          sectionState.fallbackIds.push(result.id);
+          log(`  + added ${result.id} with FALLBACK description — ${suggestion?.title || ''}`);
+        } else {
+          log(`  + added ${result.id} — ${suggestion?.title || ''}`);
+        }
+      } else if (result.status === 'skipped') {
+        sectionState.skipped++;
+        log(`  - skipped ${result.id} (${result.reason})`);
+      } else {
+        sectionState.failed++;
+        log(`  ! failed ${result.id} (${result.reason || result.message})`);
+        if (result.reason === 'ai-unavailable') consecutiveAiFailures++;
+      }
+
+      sectionState.details.push({
+        id: result.id,
+        title: suggestion?.title,
+        status: result.status,
+        reason: result.reason,
+        usedFallback: result.usedFallback
+      });
+    }
+
+    if (consecutiveAiFailures >= 3) {
+      throw new Error('Content generation is failing repeatedly (AI quota?). Stopping the sweep.');
+    }
+  }
+
+  if (config.dryRun) {
+    sectionState.added += added;
+    sectionState.completedAt = nowIso();
+    dryRunSections[key] = sectionState;
+    log(`  · dry run: ${added} candidate(s) would be added to ${key}; nothing was written`);
+    return 0;
+  }
+
+  if (added > 0) {
+    const countsAfter = await categoryCounts(lang);
+    const delta = (countsAfter[category.slug] || 0) - (countsBefore[category.slug] || 0);
+    if (delta !== added) {
+      log(`  ! ${key}: expected +${added} books, database reports +${delta}`);
+      sectionState.failed++;
+      sectionState.details.push({
+        id: 'count-mismatch',
+        status: 'error',
+        reason: `expected +${added}, got +${delta}`
+      });
+    }
+  }
+
+  // No new candidates at all → count the empty scan; after N of them the section
+  // is parked as exhausted so the sweep stops revisiting it.
+  if (added === 0 && !sawCandidates) {
+    sectionState.emptyScans += 1;
+    if (sectionState.emptyScans >= config.exhaustAfterEmptyScans && !sectionState.exhausted) {
+      sectionState.exhausted = true;
+      sectionState.exhaustedAt = nowIso();
+      log(`  = ${key} marked exhausted after ${sectionState.emptyScans} empty scan(s)`);
+    }
+  } else if (added > 0) {
+    sectionState.emptyScans = 0;
+  }
+
+  sectionState.added += added;
+  sectionState.completedAt = nowIso();
+  state.sections[key] = sectionState;
+  await saveState(state);
+
+  return added;
+}
+
+async function sweep(): Promise<void> {
+  const state = await loadState();
+  state.sweepStartedAt = state.sweepStartedAt || nowIso();
+  state.sweepCompletedAt = undefined;
+  state.sweepStopReason = undefined;
+  if (!config.dryRun) await saveState(state);
+
+  let processed = 0;
+
+  try {
+    for (const lang of config.langs) {
+      const categories = await fetchCategories(lang);
+      const filtered = config.onlyCategory
+        ? categories.filter((category) => config.onlyCategory.split(',').includes(category.slug))
+        : categories;
+
+      if (filtered.length === 0) {
+        log(`No sections found for lang=${lang} (filter=${config.onlyCategory || 'none'})`);
+        continue;
+      }
+
+      log(`lang=${lang}: ${filtered.length} section(s) to process`);
+
+      for (const category of filtered) {
+        const key = `${lang}:${category.slug}`;
+        const existing = state.sections[key];
+
+        if (existing?.exhausted) {
+          log(`= ${key}: exhausted (${existing.exhaustedAt}), skipping`);
+          continue;
+        }
+
+        if (existing?.completedAt && existing.added >= config.booksPerSection) {
+          log(`= ${key}: already done today (+${existing.added})`);
+          continue;
+        }
+
+        await ensureCanContinue();
+
+        const sectionState = existing || emptySection();
+        const remaining = Math.max(0, config.booksPerSection - sectionState.added);
+        log(`> ${key} — targeting ${config.booksPerSection}, remaining ${remaining}`);
+
+        await fillSection(lang, category, remaining, state, sectionState);
+        processed++;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+    }
+  } catch (error) {
+    if (error instanceof StopRequested) {
+      log(`Sweep halted early: ${error.message}`);
+      state.sweepStopReason = error.message;
+    } else {
+      throw error;
+    }
+  }
+
+  state.sweepCompletedAt = nowIso();
+  if (!config.dryRun) await saveState(state);
+  await writeReport(
+    config.dryRun ? { ...state, sections: dryRunSections, sweepStopReason: stopReason || undefined } : state
+  );
+  log(
+    `Sweep finished: ${processed} section(s) visited, ${booksAddedThisRun} book(s) added ` +
+    `(limit ${config.maxBooksPerRun || 'none'})`
+  );
+}
+
+const REASON_LABELS: Record<string, string> = {
+  'language-mismatch': 'لغة لا تطابق النسخة',
+  'foreign-language-title': 'عنوان بلغة أخرى',
+  'unknown-language': 'لغة غير معروفة',
+  'explicitly-incomplete': 'نسخة ناقصة صريحة',
+  'empty-file': 'ملف فارغ',
+  'no-readable-file': 'ملف غير مقروء',
+  'too-few-pages': 'عدد صفحات ضئيل',
+  'looks-like-part': 'يبدو جزءاً (وضع strict)',
+  'metadata-unavailable': 'تعذر جلب البيانات',
+  'exists-in-other-language': 'موجود في النسخة الأخرى',
+  'exists-in-other-section': 'موجود في قسم آخر',
+  'ai-unavailable': 'فشل توليد الوصف',
+  'db-write-failed': 'فشل الحفظ',
+  'timeout': 'انتهت مدة الطلب',
+  'count-mismatch': 'عدم تطابق العدّاد'
+};
+
+function labelReason(reason?: string): string {
+  if (!reason) return '-';
+
+  const cleaned = reason.replace(/^preflight:/, '');
+  const [code, ...rest] = cleaned.split(':');
+  const detail = rest.join(':');
+  const label = REASON_LABELS[code] || code;
+
+  return detail ? `${label} (${detail})` : label;
+}
+
+async function writeReport(state: RunState): Promise<void> {
+  const reportsDir = path.join(WORK_DIR, 'reports');
+  await fs.mkdir(reportsDir, { recursive: true });
+  const suffix = config.dryRun ? '-dryrun' : '';
+
+  const entries = Object.entries(state.sections).sort(([a], [b]) => a.localeCompare(b));
+  const totalAdded = entries.reduce((sum, [, section]) => sum + section.added, 0);
+  const totalFallback = entries.reduce((sum, [, section]) => sum + section.fallbackIds.length, 0);
+  const exhausted = entries.filter(([, section]) => section.exhausted).map(([key]) => key);
+
+  const summary = [
+    '| Section | Added | Skipped | Failed | Fallback | Exhausted | IDs |',
+    '| --- | --- | --- | --- | --- | --- | --- |',
+    ...entries.map(([key, section]) =>
+      `| ${key} | ${section.added} | ${section.skipped} | ${section.failed} | ` +
+      `${section.fallbackIds.length} | ${section.exhausted ? 'yes' : '-'} | ${section.ids.join(', ') || '-'} |`
+    )
+  ];
+
+  const detailBlocks = entries
+    .filter(([, section]) => section.details.length > 0)
+    .map(([key, section]) => {
+      const rows = section.details.map((detail) =>
+        `| ${detail.id} | ${(detail.title || '-').slice(0, 70)} | ${detail.status}` +
+        `${detail.usedFallback ? ' (fallback)' : ''} | ${labelReason(detail.reason)} |`
+      );
+
+      return [
+        `## ${key}`,
+        '',
+        ...(section.fallbackIds.length > 0
+          ? [`Fallback descriptions: ${section.fallbackIds.join(', ')}`, '']
+          : []),
+        '| Archive ID | Title | Status | Reason |',
+        '| --- | --- | --- | --- |',
+        ...rows,
+        ''
+      ].join('\n');
+    });
+
+  const header = [
+    `# Auto add books — ${state.day}`,
+    '',
+    `Started: ${state.sweepStartedAt || '-'}`,
+    `Completed: ${state.sweepCompletedAt || '-'}`,
+    `Mode: ${completenessMode()} | minPages=${minBookPages()} | target/section=${config.booksPerSection}` +
+      ` | max/run=${config.maxBooksPerRun || 'none'}`,
+    `Totals: added=${totalAdded}, fallback=${totalFallback}, exhausted=${exhausted.length}`,
+    ''
+  ];
+
+  if (state.sweepStopReason) {
+    header.push(`Stopped early: ${state.sweepStopReason}`, '');
+  }
+
+  const markdown = [...header, ...summary, '', ...detailBlocks].join('\n');
+
+  await fs.writeFile(path.join(reportsDir, `${state.day}${suffix}.md`), markdown);
+  await fs.writeFile(path.join(reportsDir, `${state.day}${suffix}.json`), JSON.stringify(state, null, 2));
+  log(`Report written to ${path.join(reportsDir, `${state.day}${suffix}.md`)}`);
+}
+
+function msUntilNextRun(): number {
+  const [hours, minutes] = config.runAtUtc.split(':').map((part) => int(part, 0));
+  const now = new Date();
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hours, minutes, 0, 0));
+  if (next.getTime() <= now.getTime()) next.setUTCDate(next.getUTCDate() + 1);
+  return next.getTime() - now.getTime();
+}
+
+async function main(): Promise<void> {
+  if (!config.once && !config.daily) {
+    log('Nothing to do: pass --once or --daily');
+    process.exit(1);
+  }
+
+  log(
+    `Start | base=${config.baseUrl} langs=${config.langs.join(',')} ` +
+    `books/section=${config.booksPerSection} max/run=${config.maxBooksPerRun || 'none'} ` +
+    `batch=${config.batchSize} dryRun=${config.dryRun} completeness=${completenessMode()} ` +
+    `minPages=${minBookPages()}`
+  );
+
+  await stopRequested();
+  await login();
+
+  if (config.once) {
+    await sweep();
+    return;
+  }
+
+  // --daily: one sweep per day, then sleep until the next run slot.
+  for (;;) {
+    const state = await loadState();
+    await stopRequested();
+
+    if (state.sweepCompletedAt) {
+      const waitMs = msUntilNextRun();
+      log(`Sweep already completed today. Sleeping ${Math.round(waitMs / 60000)} minute(s) until ${config.runAtUtc} UTC`);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      booksAddedThisRun = 0;
+      continue;
+    }
+
+    await sweep();
+    booksAddedThisRun = 0;
+  }
+}
+
+process.on('SIGINT', () => {
+  log('Interrupted by user. Progress has been saved; rerun to resume today\'s sweep.');
+  process.exit(130);
+});
+
+main().catch((error: any) => {
+  log(`Aborted: ${error?.message || error}`);
+  process.exit(1);
+});
+

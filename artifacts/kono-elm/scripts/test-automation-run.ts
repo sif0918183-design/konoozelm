@@ -1,0 +1,238 @@
+/**
+ * End-to-end harness for scripts/auto-add-books.ts.
+ *
+ * Runs the real script as a child process against a local stand-in for the
+ * admin API, while Archive.org metadata is fetched for real. This exercises
+ * state handling, the per-run budget, the stop file, section exhaustion and the
+ * daily report format without touching the production database.
+ *
+ * Run with: pnpm --filter kono-elm test:automation
+ */
+
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const ARABIC_BOOK = 'olom-quran_2';
+const ARABIC_BOOK_2 = 'olom-quran_Ibn_Juzayy';
+const ENGLISH_BOOK = 'QuranTranslationInEnglish';
+const GREEK_BOOK = 'el_To_3568655685656863568anio';
+
+let failures = 0;
+let checks = 0;
+
+function check(label: string, actual: unknown, expected: unknown) {
+  checks++;
+  if (actual !== expected) {
+    failures++;
+    console.error(`✗ ${label}: expected ${expected}, got ${actual}`);
+  } else {
+    console.log(`✓ ${label}`);
+  }
+}
+
+interface Store {
+  added: { id: string; lang: string; category: string }[];
+  counts: Record<string, number>;
+}
+
+const store: Store = { added: [], counts: {} };
+
+function categoriesFor(lang: string) {
+  return lang === 'en'
+    ? [{ slug: 'quran-translation', title: 'Quran Translation', display_order: 1, created_at: '2024-01-01' }]
+    : [{ slug: 'ulum-al-quran', title: 'القرآن الكريم وعلومه', display_order: 1, created_at: '2024-01-01' }];
+}
+
+function suggestFor(lang: string, categorySlug: string) {
+  const pool = lang === 'en'
+    ? [GREEK_BOOK, ENGLISH_BOOK]
+    : [ARABIC_BOOK, ARABIC_BOOK_2];
+
+  return pool.map((id) => ({
+    id,
+    title: id,
+    language: lang === 'en' ? 'English' : 'Arabic',
+    isExisting: store.added.some((row) => row.id === id && row.category === categorySlug && row.lang === lang),
+    isExistingElsewhere: false,
+    feedbackStatus: null
+  }));
+}
+
+function startServer(): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    const send = (status: number, payload: unknown, headers: Record<string, string> = {}) => {
+      res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
+      res.end(JSON.stringify(payload));
+    };
+
+    if (url.pathname === '/api/admin/auth') {
+      return send(200, { success: true }, { 'Set-Cookie': 'admin_session=test-token; Path=/; HttpOnly' });
+    }
+
+    if (url.pathname === '/api/admin/categories') {
+      return send(200, categoriesFor(url.searchParams.get('lang') || 'ar'));
+    }
+
+    if (url.pathname === '/api/admin/suggest') {
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        const parsed = JSON.parse(body || '{}');
+        const suggestions = suggestFor(parsed.lang, parsed.categorySlug);
+        send(200, { suggestions, stats: { hasMore: false } });
+      });
+      return;
+    }
+
+    if (url.pathname === '/api/admin/books' && url.searchParams.get('counts') === 'true') {
+      return send(200, { total: 0, categoryCounts: store.counts });
+    }
+
+    if (url.pathname === '/api/admin/books' && url.searchParams.get('archiveId')) {
+      return send(200, null);
+    }
+
+    if (url.pathname === '/api/admin/books/bulk') {
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        const parsed = JSON.parse(body || '{}');
+        const results = (parsed.books || []).map((book: any) => {
+          store.added.push({ id: book.id, lang: parsed.lang, category: parsed.categorySlug });
+          const key = parsed.categorySlug;
+          store.counts[key] = (store.counts[key] || 0) + 1;
+          return { id: book.id, status: 'success', usedFallback: book.id === ENGLISH_BOOK };
+        });
+        send(200, { results });
+      });
+      return;
+    }
+
+    send(404, { error: 'not found' });
+  });
+
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as AddressInfo;
+      resolve({
+        url: `http://127.0.0.1:${port}`,
+        close: () => new Promise<void>((done) => server.close(() => done()))
+      });
+    });
+  });
+}
+
+interface RunResult {
+  code: number;
+  output: string;
+}
+
+function runScript(cwd: string, args: string[], env: Record<string, string>): Promise<RunResult> {
+  return new Promise((resolve) => {
+    const child = spawn(
+      path.resolve(__dirname, '../node_modules/.bin/tsx'),
+      [path.resolve(__dirname, 'auto-add-books.ts'), ...args],
+      { cwd, env: { ...process.env, ...env } }
+    );
+
+    let output = '';
+    child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+    child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+    child.on('close', (code) => resolve({ code: code ?? -1, output }));
+  });
+}
+
+function readReport(cwd: string): string {
+  const dir = path.join(cwd, '.automation', 'reports');
+  const files = fs.readdirSync(dir).filter((file) => file.endsWith('.md')).sort();
+  return files.map((file) => fs.readFileSync(path.join(dir, file), 'utf8')).join('\n');
+}
+
+async function main() {
+  const server = await startServer();
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-add-'));
+
+  const env = {
+    BASE_URL: server.url,
+    ADMIN_PASSWORD: 'test-password',
+    BOOKS_PER_CATEGORY: '2',
+    BATCH_SIZE: '1',
+    MAX_SEARCH_PAGES: '1',
+    EXHAUST_AFTER_EMPTY_SCANS: '2',
+    MAX_BOOKS_PER_RUN: '0'
+  };
+
+  // --- 1. dry run: nothing is written, rejects are reported ----------------
+  const dry = await runScript(cwd, ['--once', '--dry-run'], env);
+  if (process.env.DEBUG_HARNESS) console.log(dry.output);
+  check('dry run exits cleanly', dry.code, 0);
+  const dryReport = readReport(cwd);
+  check('dry report lists the Arabic section', dryReport.includes('ar:ulum-al-quran'), true);
+  check('dry report lists the English section', dryReport.includes('en:quran-translation'), true);
+  check('dry report shows a language rejection', dryReport.includes('عنوان بلغة أخرى') || dryReport.includes('foreign-language-title'), true);
+  check('dry run wrote nothing to the store', store.added.length, 0);
+  check('dry report shows candidates that would be added', dryReport.includes('would') || dryReport.includes('dry-run'), true);
+
+  // --- 2. budget cap ------------------------------------------------------
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  const budgeted = await runScript(cwd, ['--once'], { ...env, MAX_BOOKS_PER_RUN: '2' });
+  check('budgeted run exits cleanly', budgeted.code, 0);
+  check('budget capped the run at 2 books', store.added.length, 2);
+  const budgetReport = readReport(cwd);
+  check('report explains the early stop', budgetReport.includes('MAX_BOOKS_PER_RUN'), true);
+
+  // --- 2b. fallback description is reported --------------------------------
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  store.added.length = 0;
+  store.counts = {};
+
+  const fallbackRun = await runScript(cwd, ['--once', '--lang=en'], {
+    ...env,
+    BOOKS_PER_CATEGORY: '2',
+    MAX_BOOKS_PER_RUN: '0'
+  });
+  check('fallback run exits cleanly', fallbackRun.code, 0);
+  const fallbackReport = readReport(cwd);
+  check('report shows the fallback book', fallbackReport.includes('Fallback descriptions'), true);
+  check('report marks the fallback row', fallbackReport.includes('(fallback)'), true);
+
+  // --- 3. stop file -------------------------------------------------------
+  fs.writeFileSync(path.join(cwd, '.automation', 'STOP'), 'stop');
+  const stopped = await runScript(cwd, ['--once'], env);
+  check('stop file halts the run', stopped.output.includes('Stop file found'), true);
+  check('stop file exits with a failure code', stopped.code !== 0, true);
+  fs.rmSync(path.join(cwd, '.automation', 'STOP'));
+
+  // --- 4. exhaustion after repeated empty scans ---------------------------
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  store.added.length = 0;
+  store.counts = {};
+
+  const exhaustEnv = { ...env, BOOKS_PER_CATEGORY: '5', MAX_BOOKS_PER_RUN: '0' };
+  for (let run = 0; run < 3; run++) {
+    await runScript(cwd, ['--once'], exhaustEnv);
+  }
+
+  const state = JSON.parse(fs.readFileSync(path.join(cwd, '.automation', 'state.json'), 'utf8'));
+  const arSection = state.sections['ar:ulum-al-quran'];
+  check('Arabic section is parked as exhausted', arSection?.exhausted, true);
+  check('Arabic section counts its empty scans', arSection?.emptyScans >= 2, true);
+  const finalReport = readReport(cwd);
+  check('report flags the exhausted section', finalReport.includes('| yes |') || finalReport.includes('exhausted'), true);
+
+  await server.close();
+  fs.rmSync(cwd, { recursive: true, force: true });
+
+  console.log(`\n${checks - failures}/${checks} checks passed`);
+  if (failures > 0) process.exit(1);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
