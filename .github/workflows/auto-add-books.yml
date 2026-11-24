@@ -35,8 +35,6 @@ jobs:
         env:
           BASE_URL: https://hudalibrary.com
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
-          # Optional: rotate the Groq keys without editing the code.
-          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
         run: pnpm exec tsx scripts/auto-add-books.ts --once
       - name: Upload the daily report
         if: always()
