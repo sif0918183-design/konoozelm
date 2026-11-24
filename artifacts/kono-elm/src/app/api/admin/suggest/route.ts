@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { checkAuth } from '@/lib/admin-auth';
 import { searchBooks } from '@/lib/archive-api';
+import { categorySearchTerm, sectionRequirementMatches } from '@/lib/category-queries';
 import { supabase } from '@/lib/supabase';
 import {
   completenessMode,
@@ -40,7 +41,8 @@ export async function POST(request: Request) {
     const language: LibraryLang = lang === 'en' ? 'en' : 'ar';
     const page = clampInt(body.page, 1, 200, 1);
     const pageSize = clampInt(body.rows, 1, MAX_ROWS, DEFAULT_ROWS[language]);
-    const searchTerm = (query || category).toString();
+    // A section whose title is a poor archive.org query gets a measured one.
+    const searchTerm = (query || categorySearchTerm(categorySlug, category)).toString();
 
     const searchResult = await searchBooks(searchTerm, page, pageSize, { language });
     const totalFetched = searchResult.books.length;
@@ -53,6 +55,7 @@ export async function POST(request: Request) {
           languageRejected: 0,
           incompleteRejected: 0,
           topicRejected: 0,
+          offSectionRejected: 0,
           preFiltered: 0,
           aiApproved: 0,
           totalResults: searchResult.totalResults,
@@ -76,6 +79,7 @@ export async function POST(request: Request) {
     let languageRejected = 0;
     let incompleteRejected = 0;
     let topicRejected = 0;
+    let offSectionRejected = 0;
     const gateReasons: Record<string, number> = {};
     const rejected: { id: string; title: string; reason: string; detail?: string }[] = [];
 
@@ -123,6 +127,12 @@ export async function POST(request: Request) {
       if (!topic.relevant) {
         topicRejected++;
         reject(book, 'irrelevant-topic');
+        return false;
+      }
+      // A section that names a person or a discipline only takes matching items.
+      if (!sectionRequirementMatches(categorySlug, { title: book.title, author: book.author, subjects: book.subjects })) {
+        offSectionRejected++;
+        reject(book, 'off-section');
         return false;
       }
       return true;
@@ -213,6 +223,7 @@ export async function POST(request: Request) {
         languageRejected,
         incompleteRejected,
         topicRejected,
+        offSectionRejected,
         gateReasons,
         rejected,
         completenessMode: completenessMode(),

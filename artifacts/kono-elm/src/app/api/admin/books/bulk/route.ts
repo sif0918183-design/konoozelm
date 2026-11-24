@@ -14,7 +14,7 @@ import {
   type LibraryLang,
   type TextVerdict
 } from '@/lib/book-gates';
-import { slugify } from '@/lib/utils';
+import { cleanBookTitle, slugify } from '@/lib/utils';
 
 // Wall-clock budget: the old 50s cap used to drop the last book of every
 // 3-book batch. Books are gated before any expensive work, so this is only a
@@ -103,7 +103,8 @@ export async function POST(request: Request) {
           continue;
         }
 
-        const bookTitle = declaredTitle || meta.title;
+        // "[PDF] Daily Azkar" would reach the AI prompt and the stored title.
+        const bookTitle = cleanBookTitle(declaredTitle || meta.title) || meta.title;
         const candidate = {
           title: bookTitle,
           description: meta.description,

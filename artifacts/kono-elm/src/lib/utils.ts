@@ -163,3 +163,15 @@ export async function safeFetch(url: string, options: RequestInit = {}, timeout 
     return null;
   }
 }
+
+/**
+ * Archive.org titles often carry a format tag: "[PDF] Daily Azkar & Duas
+ * Booklet". It leaks into the AI prompt and the stored title, so it is stripped
+ * before anything else looks at the title.
+ */
+export function cleanBookTitle(title: string): string {
+  return title
+    .replace(/^\s*[\[(\u3010]\s*(pdf|epub|mobi|djvu|ocr|scan|scanned|audiobook|audio)\s*[\])\u3011]\s*/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}

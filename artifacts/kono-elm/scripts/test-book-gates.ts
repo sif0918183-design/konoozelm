@@ -17,6 +17,8 @@ import {
   minBookPages,
   VERIFIED_BONUS
 } from '../src/lib/book-gates';
+import { cleanBookTitle } from '../src/lib/utils';
+import { categorySearchTerm, sectionRequirementMatches } from '../src/lib/category-queries';
 
 let failures = 0;
 let checks = 0;
@@ -263,6 +265,50 @@ check(
   'relevance gate rejects an item with no text at all',
   isIslamicTopic({ title: '', description: '' }).relevant,
   false
+);
+
+// --- title cleanup: archive.org format tags must not reach the AI prompt ---
+check('cleanBookTitle strips a leading [PDF] tag', cleanBookTitle('[PDF] Daily Azkar & Duas Booklet'), 'Daily Azkar & Duas Booklet');
+check('cleanBookTitle strips a parenthesised tag', cleanBookTitle('(PDF) Kitab al-Tawhid'), 'Kitab al-Tawhid');
+check('cleanBookTitle collapses the leftover spaces', cleanBookTitle('  [EPUB]   Al-Fiqh   Al-Akbar '), 'Al-Fiqh Al-Akbar');
+check('cleanBookTitle keeps an Arabic title untouched', cleanBookTitle('الشفا بتعريف حقوق المصطفى - القاضي عياض'), 'الشفا بتعريف حقوق المصطفى - القاضي عياض');
+check('cleanBookTitle can return empty so the caller falls back', cleanBookTitle('[PDF]'), '');
+
+// --- per-section queries: only the measured sections are overridden ---
+check('a measured section uses its override', categorySearchTerm('arabic-language', 'Arabic Language'), 'Arabic grammar Quran');
+check('an unmeasured section keeps its title', categorySearchTerm('islamic-ethics', 'Islamic Ethics'), 'Islamic Ethics');
+check('a missing slug falls back to the title', categorySearchTerm(undefined, 'Quran Translation'), 'Quran Translation');
+
+// --- section requirements: a named section only takes matching books ---
+check(
+  'Ibn Taymiyyah section rejects a book that merely quotes him',
+  sectionRequirementMatches('ibn-taymiyyah-books', { title: 'Dajjal The False Messiah' }),
+  false
+);
+check(
+  'Ibn Taymiyyah section accepts his own book by author',
+  sectionRequirementMatches('ibn-taymiyyah-books', { title: 'Kitab al-Iman', author: 'Ibn Taymiyyah' }),
+  true
+);
+check(
+  'Ibn al-Qayyim section accepts a title that names him',
+  sectionRequirementMatches('ibn-alqayyim-books', { title: 'The Medicine Of The Prophet - Ibn Al Qayyim' }),
+  true
+);
+check(
+  'Arabic language section rejects a plain mushaf',
+  sectionRequirementMatches('arabic-language', { title: 'Al-Quran Al-Kareem Mushaf' }),
+  false
+);
+check(
+  'Arabic language section accepts a grammar title',
+  sectionRequirementMatches('arabic-language', { title: 'Quranic Grammar Terms' }),
+  true
+);
+check(
+  'a section without a requirement accepts anything',
+  sectionRequirementMatches('islamic-ethics', { title: 'Hilyat al Muttaqeen' }),
+  true
 );
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

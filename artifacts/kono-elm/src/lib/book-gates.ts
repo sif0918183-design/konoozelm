@@ -262,7 +262,9 @@ const ISLAMIC_TOPIC_MARKERS: RegExp[] = [
   /\bislam/i,
   /\bmuslim/i,
   /\bqur'?an\b/i,
+  /\bqur'?anic\b/i,
   /\bkoran\b/i,
+  /\bmushaf\b/i,
   /\bhadith\b/i,
   /\bhadîth\b/i,
   /\bsunnah?\b/i,
@@ -323,6 +325,13 @@ const ISLAMIC_TOPIC_MARKERS: RegExp[] = [
   /\bummah\b/i,
   /\bsaliheen\b/i,
   /\briyad\b/i,
+  // Arabic-language section: the books that belong there are grammar works.
+  /\bnahw\b/i,
+  /\bsarf\b/i,
+  /\bbalagh/i,
+  /\bi'?rab\b/i,
+  /\balfiyya\b/i,
+  /\bajurrumiyya\b/i,
   // Arabic titles
   /القرآن|القران/,
   /الحديث/,
@@ -343,7 +352,8 @@ const ISLAMIC_TOPIC_MARKERS: RegExp[] = [
   /الجنة|النار|الآخرة|القيامة|الملائكة/,
   /الصحابة|الخلفاء|التراجم|الأعلام/,
   /الدعوة|العبادات|المعاملات|الفتاوى|الفتوى/,
-  /الغزالي|النووي|إحياء علوم|علوم الدين|الدين/
+  /الغزالي|النووي|إحياء علوم|علوم الدين|الدين/,
+  /النحو|الصرف|البلاغة|الألفية|الآجرومية|الإعراب|المصحف/
 ];
 
 export interface TopicVerdict {
