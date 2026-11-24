@@ -277,6 +277,19 @@ check('cleanBookTitle can return empty so the caller falls back', cleanBookTitle
 // --- per-section queries: only the measured sections are overridden ---
 check('a measured section uses its override', categorySearchTerm('arabic-language', 'Arabic Language'), 'Arabic grammar Quran');
 check('an unmeasured section keeps its title', categorySearchTerm('islamic-ethics', 'Islamic Ethics'), 'Islamic Ethics');
+check(
+  'a hymn for a Baha\'i temple is not an Islamic book',
+  isIslamicTopic({
+    title: "For the celebration of my praise : commemorating the 50th anniversary of the dedication of the First Mashriqu'l-Adhkar",
+    description: 'A service held in Wilmette, Illinois, attended by visitors from Muslim countries.'
+  }).relevant,
+  false
+);
+check(
+  'a comparative book that names Islam in the title survives',
+  isIslamicTopic({ title: 'Islam and Christianity: a comparative study', description: 'A Christian reply.' }).relevant,
+  true
+);
 check('a missing slug falls back to the title', categorySearchTerm(undefined, 'Quran Translation'), 'Quran Translation');
 check(
   'a thin section gets several queries, primary first',

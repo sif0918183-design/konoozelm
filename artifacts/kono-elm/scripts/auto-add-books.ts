@@ -130,6 +130,7 @@ function int(value: string | undefined, fallback: number): number {
 const WORK_DIR = path.resolve(process.cwd(), '.automation');
 const STATE_FILE = path.join(WORK_DIR, 'state.json');
 const STOP_FILE = process.env.STOP_FILE || path.join(WORK_DIR, 'STOP');
+const QUEUE_FILE = process.env.QUEUE_FILE || path.resolve(process.cwd(), 'automation/queue.json');
 
 const config = {
   baseUrl: (process.env.BASE_URL || 'https://hudalibrary.com').replace(/\/+$/, ''),
@@ -140,6 +141,7 @@ const config = {
   booksPerSectionFromEnv: Boolean(options.get('books') ?? process.env.BOOKS_PER_CATEGORY),
   maxBooksPerRun: int(process.env.MAX_BOOKS_PER_RUN, 0),
   batchSize: int(process.env.BATCH_SIZE, 2),
+  useQueue: !process.argv.includes('--no-queue'),
   maxSearchPages: int(process.env.MAX_SEARCH_PAGES, 6),
   exhaustAfterEmptyScans: int(process.env.EXHAUST_AFTER_EMPTY_SCANS, 3),
   // How often the dashboard switch is re-read during a sweep.
@@ -643,6 +645,63 @@ async function saveState(state: RunState): Promise<void> {
  * recorded with their reason so the daily report shows exactly what was
  * rejected and why.
  */
+interface QueueSectionFile {
+  items: Array<{ id: string; title: string }>;
+}
+
+let queueCache: { sections: Record<string, QueueSectionFile> } | null | undefined;
+
+async function readQueue(): Promise<{ sections: Record<string, QueueSectionFile> } | null> {
+  if (queueCache !== undefined) return queueCache;
+  try {
+    queueCache = JSON.parse(await fs.readFile(QUEUE_FILE, 'utf8'));
+  } catch {
+    queueCache = null;
+  }
+  return queueCache ?? null;
+}
+
+/** One request for the whole list: which of these ids are already stored? */
+async function storedArchiveIds(ids: string[]): Promise<Set<string>> {
+  const stored = new Set<string>();
+  for (let offset = 0; offset < ids.length; offset += 500) {
+    try {
+      const data = await request<{ found: Array<{ archive_id: string }> }>('/api/admin/books/exists', {
+        method: 'POST',
+        body: { ids: ids.slice(offset, offset + 500) }
+      });
+      for (const row of data.found || []) stored.add(row.archive_id);
+    } catch {
+      // Older deployment without the bulk lookup: preflight checks each id.
+      return stored;
+    }
+  }
+  return stored;
+}
+
+/**
+ * The harvester's queue is drained before any live search: it holds far more
+ * per section than one page of results, and it is what keeps a thin section
+ * going after its own search has nothing left.
+ */
+async function queuedSuggestions(
+  lang: LibraryLang,
+  categorySlug: string,
+  tried: Set<string>
+): Promise<{ pool: Suggestion[]; total: number }> {
+  if (!config.useQueue) return { pool: [], total: 0 };
+  const queue = await readQueue();
+  const section = queue?.sections?.[`${lang}:${categorySlug}`];
+  const items = (section?.items || []).filter((item) => item.id && !tried.has(item.id));
+  if (items.length === 0) return { pool: [], total: 0 };
+
+  const stored = await storedArchiveIds(items.map((item) => item.id));
+  const pool = items
+    .filter((item) => !stored.has(item.id))
+    .map((item) => ({ id: item.id, title: item.title }));
+  return { pool, total: items.length };
+}
+
 async function fillSection(
   lang: LibraryLang,
   category: Category,
@@ -666,41 +725,55 @@ async function fillSection(
   }
 
   const countsBefore = await categoryCounts(lang);
+  const queue = await queuedSuggestions(lang, category.slug, tried);
+  const queuePool = queue.pool;
+  if (queue.total > 0) {
+    log(`  · queue: ${queue.total} item(s), ${queuePool.length} not yet stored`);
+  }
 
-  while (added < remaining && termIndex < terms.length && page <= config.maxSearchPages) {
+  while (
+    added < remaining &&
+    (queuePool.length > 0 || (termIndex < terms.length && page <= config.maxSearchPages))
+  ) {
     await stopRequested();
     if (budgetReached()) break;
 
-    const term = terms[termIndex];
-    const response = await suggest(lang, category, page, term);
-    sectionState.lastScanAt = nowIso();
-    if (page === 1 && !countedTerms.has(term)) {
-      // Page 1 is re-requested after every batch, so the pool is counted once.
-      countedTerms.add(term);
-      const found = response.stats?.totalResults ?? response.stats?.totalFetched;
-      if (typeof found === 'number' && found > 0) {
-        sectionState.archiveResults = (sectionState.archiveResults || 0) + found;
+    let pool: Suggestion[] = [];
+
+    if (queuePool.length > 0) {
+      pool = queuePool.splice(0, Math.max(1, config.batchSize));
+    } else {
+      const term = terms[termIndex];
+      const response = await suggest(lang, category, page, term);
+      sectionState.lastScanAt = nowIso();
+      if (page === 1 && !countedTerms.has(term)) {
+        // Page 1 is re-requested after every batch, so the pool is counted once.
+        countedTerms.add(term);
+        const found = response.stats?.totalResults ?? response.stats?.totalFetched;
+        if (typeof found === 'number' && found > 0) {
+          sectionState.archiveResults = (sectionState.archiveResults || 0) + found;
+        }
+        log(`  · "${term}" -> ${typeof found === 'number' ? found : '?'} result(s) on archive.org`);
       }
-      log(`  · "${term}" -> ${typeof found === 'number' ? found : '?'} result(s) on archive.org`);
-    }
 
-    const pool = (response.suggestions || []).filter((suggestion) => {
-      if (!suggestion.id || tried.has(suggestion.id)) return false;
-      if (suggestion.isExisting || suggestion.feedbackStatus === 'selected') return false;
-      if (suggestion.feedbackStatus === 'rejected') return false;
-      if (suggestion.isExistingElsewhere && !config.allowSectionMove) return false;
-      return true;
-    });
+      pool = (response.suggestions || []).filter((suggestion) => {
+        if (!suggestion.id || tried.has(suggestion.id)) return false;
+        if (suggestion.isExisting || suggestion.feedbackStatus === 'selected') return false;
+        if (suggestion.feedbackStatus === 'rejected') return false;
+        if (suggestion.isExistingElsewhere && !config.allowSectionMove) return false;
+        return true;
+      });
 
-    if (pool.length === 0) {
-      if (response.stats?.hasMore && page < config.maxSearchPages) {
-        page++;
+      if (pool.length === 0) {
+        if (response.stats?.hasMore && page < config.maxSearchPages) {
+          page++;
+          continue;
+        }
+        termIndex++;
+        page = 1;
+        rejectedBatches = 0;
         continue;
       }
-      termIndex++;
-      page = 1;
-      rejectedBatches = 0;
-      continue;
     }
 
     sawCandidates = true;

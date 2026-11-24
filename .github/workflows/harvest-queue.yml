@@ -1,0 +1,49 @@
+name: Harvest book queue
+
+# Rebuilds automation/queue.json: every section's candidate pool, vetted the
+# same way the sweep vets it. The daily sweep drains this file before it
+# searches, which is where thin sections get their backlog from.
+on:
+  schedule:
+    - cron: '0 1 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: harvest-queue
+  cancel-in-progress: false
+
+jobs:
+  harvest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Harvest
+        working-directory: artifacts/kono-elm
+        env:
+          BASE_URL: https://hudalibrary.com
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: pnpm exec tsx scripts/harvest-pool.ts
+      - name: Commit the queue
+        run: |
+          if git diff --quiet -- artifacts/kono-elm/automation/queue.json; then
+            echo "Queue unchanged"
+            exit 0
+          fi
+          git config user.name "huda-harvest-bot"
+          git config user.email "harvest@users.noreply.github.com"
+          git add artifacts/kono-elm/automation/queue.json
+          git commit -m "chore(automation): refresh the book queue"
+          git push

@@ -258,6 +258,9 @@ function hasIncompleteMarker(text: string): string | null {
  * The list is deliberately broad (transliterations, madhhabs, classical authors)
  * so a real book is not dropped for using an unexpected word.
  */
+const NON_ISLAMIC_FAITH =
+  /mashriqu|bah[áa]['’]?[íi]|baha'?i\b|biblical|\bbible\b|\bchurch\b|\bgospel\b|\bhymn\b|\bsynagogue\b|\btalmud\b|\bmormon|evangel|christian science|\bhindu\b|\bbuddhis|\bsikh\b/i;
+
 const ISLAMIC_TOPIC_MARKERS: RegExp[] = [
   /\bislam/i,
   /\bmuslim/i,
@@ -369,6 +372,15 @@ export function isIslamicTopic(item: {
   const subjects = Array.isArray(item.subjects) ? item.subjects.join(' ') : item.subjects || '';
   const haystack = [item.title, item.description, subjects].filter(Boolean).join(' ');
   if (!haystack.trim()) return { relevant: false };
+
+  // "For the celebration of my praise ... First Mashriqu'l-Adhkar" reached the
+  // adhkar section twice over: its description mentioned Islam once, and the
+  // temple name itself tripped the adhkar marker. A title or subject tag that
+  // names another religion decides the question on its own; "Islam and
+  // Christianity" still passes because only the other faith's own words are here.
+  const evidence = [item.title, subjects].filter(Boolean).join(' ');
+  if (NON_ISLAMIC_FAITH.test(evidence)) return { relevant: false };
+
   for (const marker of ISLAMIC_TOPIC_MARKERS) {
     const match = haystack.match(marker);
     if (match) return { relevant: true, matched: match[0] };

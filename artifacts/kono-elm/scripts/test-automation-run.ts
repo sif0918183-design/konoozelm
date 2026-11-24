@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const ARABIC_BOOK = 'olom-quran_2';
+const ARABIC_BOOK_3 = 'ihyaod';
 const ARABIC_BOOK_2 = 'olom-quran_Ibn_Juzayy';
 const ENGLISH_BOOK = 'QuranTranslationInEnglish';
 const GREEK_BOOK = 'el_To_3568655685656863568anio';
@@ -66,6 +67,7 @@ let disableAfterSuggestCalls = -1;
 // write fails, so the run must not report itself as completed.
 let bulkFailsWithDbError = false;
 let suggestPoolOverride: string[] | null = null;
+let suggestCalls = 0;
 
 function categoriesFor(lang: string) {
   return lang === 'en'
@@ -105,6 +107,7 @@ function startServer(): Promise<{ url: string; close: () => Promise<void> }> {
     }
 
     if (url.pathname === '/api/admin/suggest') {
+      suggestCalls++;
       let body = '';
       req.on('data', (chunk) => { body += chunk; });
       req.on('end', () => {
@@ -133,6 +136,19 @@ function startServer(): Promise<{ url: string; close: () => Promise<void> }> {
       req.on('end', () => {
         runReports.push(JSON.parse(body || '{}'));
         send(200, { settings: dashboard });
+      });
+      return;
+    }
+
+    if (url.pathname === '/api/admin/books/exists') {
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        const ids: string[] = JSON.parse(body || '{}').ids || [];
+        const found = store.added
+          .filter((row) => ids.includes(row.id))
+          .map((row) => ({ archive_id: row.id, lang: row.lang, category_slug: row.category }));
+        send(200, { found });
       });
       return;
     }
@@ -291,6 +307,101 @@ async function main() {
 
   bulkFailsWithDbError = false;
   suggestPoolOverride = null;
+
+  // --- 2e. the harvested queue is drained before any live search ----------
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  store.added.length = 0;
+  store.counts = {};
+  runReports.length = 0;
+  suggestCalls = 0;
+
+  // ARABIC_BOOK_2 is already stored, so only ARABIC_BOOK may be written.
+  store.added.push({ id: ARABIC_BOOK_2, lang: 'ar', category: 'ulum-al-quran' });
+  const queuePath = path.join(cwd, 'queue.json');
+  fs.writeFileSync(
+    queuePath,
+    JSON.stringify({
+      version: 1,
+      sections: {
+        'ar:ulum-al-quran': {
+          items: [
+            { id: ARABIC_BOOK_2, title: 'already stored' },
+            { id: ARABIC_BOOK, title: 'from the queue' }
+          ]
+        }
+      }
+    })
+  );
+
+  const queued = await runScript(cwd, ['--once', '--lang=ar'], {
+    ...env,
+    QUEUE_FILE: queuePath,
+    BOOKS_PER_CATEGORY: '2',
+    MAX_BOOKS_PER_RUN: '0'
+  });
+  if (process.env.DEBUG_HARNESS) console.log(queued.output);
+
+  check(
+    'the sweep reports the queue it loaded',
+    /queue: 2 item\(s\), 1 not yet stored/.test(queued.output),
+    true
+  );
+  check('the queue supplied the added book', store.added.some((row) => row.id === ARABIC_BOOK), true);
+  check(
+    'a queued book already stored is not written twice',
+    store.added.filter((row) => row.id === ARABIC_BOOK_2).length,
+    1
+  );
+  check('the sweep falls back to live search once the queue is empty', suggestCalls > 0, true);
+
+  // --- 2f. a queue that covers the target means no search at all ----------
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  store.added.length = 0;
+  store.counts = {};
+  suggestCalls = 0;
+
+  fs.writeFileSync(
+    queuePath,
+    JSON.stringify({
+      version: 1,
+      sections: {
+        'ar:ulum-al-quran': {
+          items: [
+            { id: ARABIC_BOOK, title: 'one' },
+            { id: ARABIC_BOOK_2, title: 'two' },
+            { id: ARABIC_BOOK_3, title: 'three' }
+          ]
+        }
+      }
+    })
+  );
+
+  const queueOnly = await runScript(cwd, ['--once', '--lang=ar'], {
+    ...env,
+    QUEUE_FILE: queuePath,
+    BOOKS_PER_CATEGORY: '2',
+    MAX_BOOKS_PER_RUN: '0'
+  });
+  if (process.env.DEBUG_HARNESS) console.log(queueOnly.output);
+
+  check('a full queue needs no archive.org search', suggestCalls, 0);
+  check('a full queue fills the section', store.added.length, 2);
+
+  // --- 2g. --no-queue ignores the file ------------------------------------
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  store.added.length = 0;
+  store.counts = {};
+  suggestCalls = 0;
+
+  const noQueue = await runScript(cwd, ['--once', '--lang=ar', '--no-queue'], {
+    ...env,
+    QUEUE_FILE: queuePath,
+    BOOKS_PER_CATEGORY: '1'
+  });
+  check('--no-queue goes back to live search', suggestCalls > 0, true);
+  check('--no-queue never mentions a queue', /queue:/.test(noQueue.output), false);
+
+  fs.rmSync(queuePath, { force: true });
 
   // --- 3. stop file -------------------------------------------------------
   fs.writeFileSync(path.join(cwd, '.automation', 'STOP'), 'stop');
