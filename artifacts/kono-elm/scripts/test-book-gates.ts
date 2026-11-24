@@ -300,6 +300,24 @@ check(
   evaluateLanguage({ title: 'Quran 13', language: 'dv' }, 'en').ok,
   false
 );
+// Found in the production English Quran section: scores 7 there and was stored
+// with is_english_verified = true.
+check(
+  'English edition rejects an Italian Quran title',
+  evaluateLanguage(
+    {
+      title: 'Holy Quran In Italian Version 2 Koran Quran Pdf Mushaf Translated Translation Into Language',
+      language: 'eng'
+    },
+    'en'
+  ).ok,
+  false
+);
+check(
+  'English edition rejects a Portuguese title',
+  evaluateLanguage({ title: 'O Alcorão em Portuguese', language: 'English' }, 'en').ok,
+  false
+);
 check(
   'English edition still accepts a bilingual Quran title',
   evaluateLanguage({ title: 'The Noble Quran: Arabic text with English translation', language: 'eng' }, 'en').ok,
