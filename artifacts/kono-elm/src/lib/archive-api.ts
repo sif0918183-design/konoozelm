@@ -22,6 +22,8 @@ export interface Book {
   description?: string;
   language?: string;
   imagecount?: number;
+  /** archive.org subject tags; the relevance gate reads them when a title is opaque. */
+  subjects?: string[];
   coverImage?: string;
   downloadLink?: string;
   previewLink?: string;
@@ -165,7 +167,7 @@ export async function searchBooks(
   // and restricting to PDF and Texts as required by the application.
   const params = new URLSearchParams({
     q: `(${trimmedQuery}) AND format:pdf AND mediatype:texts${languageClause}`,
-    fl: 'identifier,title,creator,date,publisher,description,downloadable,language,format,imagecount',
+    fl: 'identifier,title,creator,date,publisher,description,downloadable,language,format,imagecount,subject',
     rows: pageSize.toString(),
     page: page.toString(),
     output: 'json',
@@ -195,6 +197,7 @@ export async function searchBooks(
     publisher: normalizeField(doc.publisher),
     description: normalizeField(doc.description),
     imagecount: typeof doc.imagecount === 'number' ? doc.imagecount : undefined,
+    subjects: Array.isArray(doc.subject) ? doc.subject.filter(Boolean) : doc.subject ? [String(doc.subject)] : undefined,
     coverImage: `https://archive.org/download/${doc.identifier}/page/n0.jpg`,
     previewLink: `https://archive.org/details/${doc.identifier}`,
     firstPageImageUrl: `https://archive.org/download/${doc.identifier}/page/n0.jpg`,

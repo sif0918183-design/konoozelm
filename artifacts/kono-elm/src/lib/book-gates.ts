@@ -248,6 +248,124 @@ function hasIncompleteMarker(text: string): string | null {
 /**
  * Language gate: unchanged, already covered by fixture tests.
  */
+/**
+ * Category search on archive.org is loose: "Islamic Finance" returns a report on
+ * U.S. sanctions, "New Muslim Guides" returns a naval fleet register, "Arabic
+ * Language" returns an art anthology. Everything above filters language and
+ * completeness, so those items passed every check while being off-topic.
+ *
+ * A candidate now needs one Islamic marker in its title, description or subjects.
+ * The list is deliberately broad (transliterations, madhhabs, classical authors)
+ * so a real book is not dropped for using an unexpected word.
+ */
+const ISLAMIC_TOPIC_MARKERS: RegExp[] = [
+  /\bislam/i,
+  /\bmuslim/i,
+  /\bqur'?an\b/i,
+  /\bkoran\b/i,
+  /\bhadith\b/i,
+  /\bhadîth\b/i,
+  /\bsunnah?\b/i,
+  /\bfiqh\b/i,
+  /\bshari'?ah\b/i,
+  /\btawh(eed|id)\b/i,
+  /\baqee?dah?\b/i,
+  /\btafsir\b/i,
+  /\bseerah?\b/i,
+  /\bsirah?\b/i,
+  /\bprophet\b/i,
+  /\bmuhammad\b/i,
+  /\bmohammed\b/i,
+  /\ballah\b/i,
+  /\bimam\b/i,
+  /\bmasjid\b/i,
+  /\bmosque\b/i,
+  /\bdu'?a\b/i,
+  /\bdhikr\b/i,
+  /\bzikr\b/i,
+  /\badhkar\b/i,
+  /\bazkar\b/i,
+  /\bruqyah\b/i,
+  /\bramadan\b/i,
+  /\bhajj\b/i,
+  /\bumrah\b/i,
+  /\bzakat\b/i,
+  /\bzakah\b/i,
+  /\bsalah\b/i,
+  /\bsalat\b/i,
+  /\bhalal\b/i,
+  /\bharam\b/i,
+  /\bsufi(sm)?\b/i,
+  /\bsalafi\b/i,
+  /\bhanafi\b/i,
+  /\bmaliki\b/i,
+  /\bshafi'i\b/i,
+  /\bhanbali\b/i,
+  /\bmadhhab\b/i,
+  /\bsahaba\b/i,
+  /\bcaliph/i,
+  /\bkhilafah\b/i,
+  /\bdawah\b/i,
+  /\bda'wah\b/i,
+  /\bbukhari\b/i,
+  /\btirmidhi\b/i,
+  /\bnasa'i\b/i,
+  /\babu dawud\b/i,
+  /\bibn (taymiyyah|qayyim)\b/i,
+  /\bghazali\b/i,
+  /\bnawawi\b/i,
+  /\bdajjal\b/i,
+  /\bjannah\b/i,
+  /\bjahannam\b/i,
+  /\bakhirah?\b/i,
+  /\bqiyamah\b/i,
+  /\btaqwa\b/i,
+  /\bummah\b/i,
+  /\bsaliheen\b/i,
+  /\briyad\b/i,
+  // Arabic titles
+  /القرآن|القران/,
+  /الحديث/,
+  /السنة|السنن/,
+  /الفقه|الفقهي/,
+  /الشريعة|الشريع/,
+  /التوحيد|العقيدة|العقائد/,
+  /التفسير/,
+  /السيرة|الشمائل/,
+  /النبي|الرسول|المصطفى/,
+  /الإسلام|الاسلام|المسلم/,
+  /الصلاة|الزكاة|الصيام|الحج/,
+  /الأذكار|الأدعية|الدعاء|الدعوات|الذكر/,
+  /الرقائق|المواعظ/,
+  /المذهب|الحنفي|المالكي|الشافعي|الحنبلي/,
+  /ابن تيمية|ابن القيم/,
+  /البخاري|الترمذي|النسائي|أبو داود|مسلم/,
+  /الجنة|النار|الآخرة|القيامة|الملائكة/,
+  /الصحابة|الخلفاء|التراجم|الأعلام/,
+  /الدعوة|العبادات|المعاملات|الفتاوى|الفتوى/,
+  /الغزالي|النووي|إحياء علوم|علوم الدين|الدين/
+];
+
+export interface TopicVerdict {
+  relevant: boolean;
+  matched?: string;
+}
+
+export function isIslamicTopic(item: {
+  title?: string | null;
+  description?: string | null;
+  subjects?: string[] | string | null;
+}): TopicVerdict {
+  const subjects = Array.isArray(item.subjects) ? item.subjects.join(' ') : item.subjects || '';
+  const haystack = [item.title, item.description, subjects].filter(Boolean).join(' ');
+  if (!haystack.trim()) return { relevant: false };
+  for (const marker of ISLAMIC_TOPIC_MARKERS) {
+    const match = haystack.match(marker);
+    if (match) return { relevant: true, matched: match[0] };
+  }
+  return { relevant: false };
+}
+
 export function evaluateLanguage(book: GateInput, lang: LibraryLang): LanguageVerdict {
   const title = asText(book.title);
   const description = asText(book.description);

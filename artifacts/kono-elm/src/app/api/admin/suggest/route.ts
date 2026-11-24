@@ -8,6 +8,7 @@ import {
   englishConfidence,
   evaluateLanguage,
   isCompleteCopy,
+  isIslamicTopic,
   minBookPages,
   VERIFIED_BONUS,
   type LibraryLang
@@ -51,6 +52,7 @@ export async function POST(request: Request) {
           totalFetched: 0,
           languageRejected: 0,
           incompleteRejected: 0,
+          topicRejected: 0,
           preFiltered: 0,
           aiApproved: 0,
           totalResults: searchResult.totalResults,
@@ -73,6 +75,7 @@ export async function POST(request: Request) {
 
     let languageRejected = 0;
     let incompleteRejected = 0;
+    let topicRejected = 0;
     const gateReasons: Record<string, number> = {};
     const rejected: { id: string; title: string; reason: string; detail?: string }[] = [];
 
@@ -108,6 +111,18 @@ export async function POST(request: Request) {
       if (!completeness.complete) {
         incompleteRejected++;
         reject(book, completeness.code, completeness.detail);
+        return false;
+      }
+      // Archive.org matches category words loosely, so a report on U.S. sanctions
+      // reaches "Islamic Finance" and a fleet register reaches "New Muslim Guides".
+      const topic = isIslamicTopic({
+        title: book.title,
+        description: book.description,
+        subjects: book.subjects
+      });
+      if (!topic.relevant) {
+        topicRejected++;
+        reject(book, 'irrelevant-topic');
         return false;
       }
       return true;
@@ -197,6 +212,7 @@ export async function POST(request: Request) {
         totalFetched,
         languageRejected,
         incompleteRejected,
+        topicRejected,
         gateReasons,
         rejected,
         completenessMode: completenessMode(),

@@ -12,6 +12,7 @@ import {
   englishTextVerdict,
   evaluateLanguage,
   isCompleteCopy,
+  isIslamicTopic,
   isLikelyPart,
   minBookPages,
   VERIFIED_BONUS
@@ -224,6 +225,43 @@ check(
 check(
   'isLikelyPart ignores a complete set',
   Boolean(isLikelyPart('تفسير الطبري - المجموعة الكاملة', '')),
+  false
+);
+
+// --- relevance gate: real titles archive.org returned for English sections ---
+const offTopic = [
+  'U.S. Sanctions on Iran: Background and Political Context',
+  'The Naval Institute guide to the ships and aircraft of the U.S. fleet',
+  'Intercommunication among nations and peoples',
+  'ImageAudio: A Post-Digital Event Score Anthology',
+  'My life in Doha : between dream and reality'
+];
+for (const title of offTopic) {
+  check(`relevance gate rejects "${title.slice(0, 42)}"`, isIslamicTopic({ title }).relevant, false);
+}
+
+const onTopic = [
+  'Religious attitude and life in Islam',
+  'Al Fiqh Al Akbar An Accurate Translation',
+  'Dajjal The False Messiah',
+  'Riyad us-Saliheen',
+  'The Noble Quran: Arabic text with English translation',
+  'الشفا بتعريف حقوق المصطفى - القاضي عياض',
+  'إحياء علوم الدين الغزالي',
+  'كتب المذهب المالكي'
+];
+for (const title of onTopic) {
+  check(`relevance gate keeps "${title.slice(0, 42)}"`, isIslamicTopic({ title }).relevant, true);
+}
+
+check(
+  'relevance gate reads archive.org subjects when the title is opaque',
+  isIslamicTopic({ title: 'Kitab al-majmu', subjects: ['Islamic law', 'Shafiites'] }).relevant,
+  true
+);
+check(
+  'relevance gate rejects an item with no text at all',
+  isIslamicTopic({ title: '', description: '' }).relevant,
   false
 );
 
