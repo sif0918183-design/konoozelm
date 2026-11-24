@@ -17,20 +17,6 @@ const MAX_ROWS = 2000;
 const DEFAULT_ROWS = { ar: 600, en: 2000 } as const;
 const EXISTENCE_CHUNK = 200;
 
-function safeString(val: any): string {
-  if (val === null || val === undefined) return '';
-  if (typeof val === 'string') return val;
-  if (Array.isArray(val)) return val.join(' ');
-  if (typeof val === 'object') {
-    try {
-      return JSON.stringify(val);
-    } catch (e) {
-      return '';
-    }
-  }
-  return String(val);
-}
-
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return fallback;
