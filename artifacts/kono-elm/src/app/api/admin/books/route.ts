@@ -1,9 +1,22 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { checkAuth } from '@/lib/admin-auth';
-import { getSeoBooks, saveSeoBook, getBookByArchiveId, deleteSeoBook, getTotalBookCount, getCategoryBookCounts, getBooksByCategory } from '@/lib/seo-data';
+import {
+  getSeoBooks,
+  getSeoBookIds,
+  getCategoryBookSummaries,
+  saveSeoBook,
+  getBookByArchiveId,
+  deleteSeoBook,
+  getTotalBookCount,
+  getCategoryBookCounts
+} from '@/lib/seo-data';
 
 export const dynamic = 'force-dynamic';
+
+// Hard ceiling for the unbounded list; the Worker cannot serialise the whole
+// table inside its memory budget.
+const ADMIN_LIST_LIMIT = 200;
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -22,6 +35,7 @@ export async function GET(request: Request) {
   const lang = searchParams.get('lang') || 'ar';
   const categorySlug = searchParams.get('categorySlug');
   const counts = searchParams.get('counts');
+  const idsOnly = searchParams.get('ids');
 
   try {
     if (counts) {
@@ -32,12 +46,18 @@ export async function GET(request: Request) {
       return NextResponse.json({ total, categoryCounts: catCounts });
     }
 
-    if (categorySlug) {
-      const books = await getBooksByCategory(categorySlug, undefined, 500, lang);
-      return NextResponse.json(books || []);
+    // The panel only needs the set of identifiers that already exist; sending
+    // every row with its description built a multi-megabyte response per visit.
+    if (idsOnly) {
+      return NextResponse.json({ ids: await getSeoBookIds(lang) });
     }
 
-    const books = await getSeoBooks(lang);
+    if (categorySlug) {
+      const books = await getCategoryBookSummaries(categorySlug, lang, 500);
+      return NextResponse.json(books);
+    }
+
+    const books = await getSeoBooks(lang, ADMIN_LIST_LIMIT);
     return NextResponse.json(books || []);
   } catch (error: any) {
     console.error('Error in GET /api/admin/books:', error);

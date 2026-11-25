@@ -39,10 +39,10 @@ export interface Author {
  * Use regular supabase (Anon Key) for READ operations.
  */
 
-export async function getSeoBooks(lang: string = 'ar'): Promise<SeoBook[]> {
+export async function getSeoBooks(lang: string = 'ar', maxRows?: number): Promise<SeoBook[]> {
   if (!supabase) return [];
 
-  const pageSize = 1000;
+  const pageSize = maxRows && maxRows < 1000 ? maxRows : 1000;
   let allBooks: any[] = [];
   let page = 0;
   let hasMore = true;
@@ -65,7 +65,7 @@ export async function getSeoBooks(lang: string = 'ar'): Promise<SeoBook[]> {
 
     if (data && data.length > 0) {
       allBooks = allBooks.concat(data);
-      if (data.length < pageSize) {
+      if (data.length < pageSize || (maxRows && allBooks.length >= maxRows)) {
         hasMore = false;
       } else {
         page++;
@@ -74,6 +74,8 @@ export async function getSeoBooks(lang: string = 'ar'): Promise<SeoBook[]> {
       hasMore = false;
     }
   }
+
+  if (maxRows) allBooks = allBooks.slice(0, maxRows);
 
   return allBooks.map(b => ({
     ...b,
@@ -528,6 +530,70 @@ export async function getCategoryBySlug(slug: string, lang: string = 'ar'): Prom
     return undefined;
   }
   return data;
+}
+
+/**
+ * Archive identifiers only. The admin panel needs the set of ids that already
+ * exist, and pulling every row with its description made the Worker build a
+ * multi-megabyte response on each visit (Cloudflare error 1102).
+ */
+export async function getSeoBookIds(lang: string = 'ar'): Promise<string[]> {
+  if (!supabase) return [];
+
+  const pageSize = 1000;
+  const ids: string[] = [];
+
+  for (let page = 0; ; page++) {
+    const { data, error } = await supabase
+      .from('seo_books')
+      .select('archive_id')
+      .eq('lang', lang)
+      .order('created_at', { ascending: false })
+      .range(page * pageSize, page * pageSize + pageSize - 1);
+
+    if (error) {
+      console.error('Supabase error (getSeoBookIds):', error);
+      throw error;
+    }
+
+    const rows = data || [];
+    for (const row of rows as { archive_id: string | null }[]) {
+      if (row.archive_id) ids.push(row.archive_id);
+    }
+    if (rows.length < pageSize) break;
+  }
+
+  return ids;
+}
+
+/**
+ * Category listing for the admin panel: title and author are all it renders.
+ */
+export async function getCategoryBookSummaries(
+  categorySlug: string,
+  lang: string = 'ar',
+  limit: number = 500
+): Promise<{ archiveId: string; title: string; author: string }[]> {
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from('seo_books')
+    .select('archive_id, title, author')
+    .eq('category_slug', categorySlug)
+    .eq('lang', lang)
+    .order('created_at', { ascending: true })
+    .limit(limit);
+
+  if (error) {
+    console.error('Supabase error (getCategoryBookSummaries):', error);
+    throw error;
+  }
+
+  return ((data || []) as { archive_id: string; title: string; author: string | null }[]).map((row) => ({
+    archiveId: row.archive_id,
+    title: row.title,
+    author: row.author || ''
+  }));
 }
 
 /**
