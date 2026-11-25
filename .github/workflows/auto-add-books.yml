@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: '15 3 * * *'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only report what would be added
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,7 +40,7 @@ jobs:
         env:
           BASE_URL: https://hudalibrary.com
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
-        run: pnpm exec tsx scripts/auto-add-books.ts --once
+        run: pnpm exec tsx scripts/auto-add-books.ts --once ${{ inputs.dry_run && '--dry-run' || '' }}
       - name: Upload the daily report
         if: always()
         uses: actions/upload-artifact@v4
