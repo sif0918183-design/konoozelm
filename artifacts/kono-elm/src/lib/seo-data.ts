@@ -82,6 +82,30 @@ export async function getSeoBooks(lang: string = 'ar'): Promise<SeoBook[]> {
   }));
 }
 
+/**
+ * Newest books only. Used by generateStaticParams: prerendering a handful of
+ * paths is what turns a dynamic route into an ISR route, so the rest of the
+ * library is rendered on demand and then cached instead of on every request.
+ */
+export async function getRecentBooks(limit: number = 50, lang: string = 'ar'): Promise<SeoBook[]> {
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from('seo_books')
+    .select('*')
+    .eq('lang', lang)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error || !data) return [];
+
+  return data.map(b => ({
+    ...b,
+    archiveId: b.archive_id,
+    seoTitle: b.seo_title
+  }));
+}
+
 export async function getFeaturedBooks(limit: number = 12, lang: string = 'ar'): Promise<SeoBook[]> {
   if (!supabase) return [];
   const { data, error } = await supabase

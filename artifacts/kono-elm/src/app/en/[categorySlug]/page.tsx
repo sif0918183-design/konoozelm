@@ -3,7 +3,7 @@ import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen, ChevronLeft } from 'lucide-react';
-import { getCategoryBySlug, getBooksByCategory } from '@/lib/seo-data';
+import { getCategories, getCategoryBySlug, getBooksByCategory } from '@/lib/seo-data';
 import { languageAlternates } from '@/lib/alternates';
 import SearchStateCleaner from '@/components/SearchStateCleaner';
 import BookCard from '@/components/BookCard';
@@ -19,6 +19,14 @@ export const revalidate = 1800;
 
 interface Props {
   params: { categorySlug: string };
+}
+
+// Without this the section pages are dynamic: every crawl re-rendered them and
+// answered `no-store`. Listing the sections makes the route ISR, and a section
+// added later is rendered on demand and then cached.
+export async function generateStaticParams() {
+  const categories = await getCategories('en');
+  return categories.map((category) => ({ categorySlug: category.slug }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
