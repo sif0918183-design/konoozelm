@@ -241,11 +241,11 @@ export default function AdminDashboard() {
   }, [lang]);
 
   const fetchExistingBooks = useCallback(async () => {
-    const res = await fetch(`/api/admin/books?lang=${lang}`);
+    const res = await fetch(`/api/admin/books?lang=${lang}&ids=true`);
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data)) {
-        setExistingBookIds(new Set(data.map((b: SeoBook) => b.archiveId)));
+      if (Array.isArray(data?.ids)) {
+        setExistingBookIds(new Set(data.ids as string[]));
       }
     }
   }, [lang]);
@@ -385,7 +385,7 @@ export default function AdminDashboard() {
       const res = await fetch(`/api/admin/books?lang=${lang}&categorySlug=${categorySlug}`);
       if (res.ok) {
         const data = await res.json();
-        setManagedBooks(data);
+        setManagedBooks(Array.isArray(data) ? (data as SeoBook[]) : []);
       }
     } catch (e) {
       console.error('Error fetching managed books:', e);
