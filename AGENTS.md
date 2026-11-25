@@ -111,3 +111,12 @@ ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once
   to the uncached function when imported from plain Node (scripts/tests).
 - Very long `cat > file <<'EOF'` heredocs can be truncated by the terminal
   tool; prefer the file editor for files over ~200 lines.
+- `wrangler deploy` replaces every `plain_text` var with what `wrangler.jsonc`
+  declares, so dashboard-set vars (the Supabase anon key was one) vanish and the
+  site loses its database routes. Keep runtime config in `wrangler secret put`
+  (secrets survive a deploy) or declare it in `wrangler.jsonc`.
+- `/api/admin/suggest` runs the gates over every archive.org row inside a
+  Worker: asking for thousands of rows returns `error code: 1102` (exceeded
+  resources) on a share of requests. Keep `rows` near 60 and descriptions
+  clipped; `scripts/auto-add-books.ts` retries a 503 five times and skips a
+  section instead of aborting the sweep.
