@@ -7,6 +7,7 @@
 
 import {
   completenessMode,
+  evaluateSectionFit,
   confidenceLevel,
   englishConfidence,
   englishTextVerdict,
@@ -339,9 +340,133 @@ check(
   true
 );
 
-console.log(`\n${checks - failures}/${checks} checks passed`);
-if (failures > 0) process.exit(1);
 
+// --- Section fit ----------------------------------------------------------
+// The sweep filled "Pharmacy" with an Islamic history title: the Islamic gate
+// ran on every section, and the non-religious sections had no requirement of
+// their own, so anything Islamic that archive.org matched to the query passed.
+const pharmacyBook = {
+  title: 'علم الصيدلة العملي',
+  subjects: ['Pharmacy', 'Drugs'],
+  description: 'A textbook of pharmacy practice.'
+};
+const revolutionHistory = {
+  title: 'محي الدين سفرجلاني تاريخ الثورة السورية',
+  subjects: ['سوريا', 'تاريخ'],
+  description: 'تاريخ الثورة السورية'
+};
+const engineeringBook = {
+  title: 'أساسيات الهندسة المدنية',
+  subjects: ['الهندسة المدنية', 'Civil engineering'],
+  description: 'مقدمة في الهندسة المدنية'
+};
+const tafsirBook = {
+  title: 'تفسير القرآن الكريم',
+  subjects: ['التفسير'],
+  description: 'تفسير آيات القرآن'
+};
+const chemistryBook = {
+  title: 'الكيمياء العضوية',
+  subjects: ['الكيمياء'],
+  description: 'مقرر في الكيمياء العضوية'
+};
+
+check(
+  'Pharmacy section accepts a pharmacy book',
+  evaluateSectionFit('كتب-الصيدلة', pharmacyBook).ok,
+  true
+);
+check(
+  'Pharmacy section rejects the history title the sweep chose',
+  evaluateSectionFit('كتب-الصيدلة', revolutionHistory).reason,
+  'off-section'
+);
+check(
+  'Engineering section rejects a pharmacy book',
+  evaluateSectionFit('كتب-الهندسة', pharmacyBook).reason,
+  'off-section'
+);
+check(
+  'Engineering section accepts an engineering book',
+  evaluateSectionFit('كتب-الهندسة', engineeringBook).ok,
+  true
+);
+check(
+  'Religious section still needs an Islamic topic',
+  evaluateSectionFit('كتب-التفسير-', chemistryBook).reason,
+  'irrelevant-topic'
+);
+check(
+  'Religious section without a requirement accepts a matching book',
+  evaluateSectionFit('كتب-التفسير-', tafsirBook).ok,
+  true
+);
+check(
+  'Tajweed section still rejects a book with no tajweed marker',
+  evaluateSectionFit('tajweed-qiraat', tafsirBook).reason,
+  'off-section'
+);
+check(
+  'Pharmacy section rejects a general Islamic book',
+  evaluateSectionFit('كتب-الصيدلة', tafsirBook).reason,
+  'off-section'
+);
+
+
+check(
+  'Self-development section accepts a title with the article inside the phrase',
+  evaluateSectionFit('كتب-التنمية-البشرية', {
+    title: 'التنمية البشرية في الوطن العربي',
+    subjects: ['التنمية البشرية'],
+    description: 'دراسة'
+  }).ok,
+  true
+);
+check(
+  'Engineering section rejects genetic engineering',
+  evaluateSectionFit('كتب-الهندسة', {
+    title: 'الهندسة الوراثية في القرآن وأسرار الخلق',
+    subjects: ['الوراثة'],
+    description: 'الخلق'
+  }).reason,
+  'off-section'
+);
+check(
+  'Engineering section rejects the genetics noun form',
+  evaluateSectionFit('كتب-الهندسة', {
+    title: 'الهندسة_الوراثة_فى_القرآن_و_اسرار_الخلق',
+    subjects: [],
+    description: 'الخلق'
+  }).reason,
+  'off-section'
+);
+check(
+  'Arts section rejects a publisher name in the title',
+  evaluateSectionFit('كتب-الفنون', {
+    title: 'مقدمة ابن خلدون ط بيت الفنون والعلوم والآداب',
+    subjects: [],
+    description: 'مقدمة'
+  }).reason,
+  'off-section'
+);
+check(
+  'AI section accepts the misspelled Arabic spelling',
+  evaluateSectionFit('كتب-الذكاء-الاصطناعي', {
+    title: 'العلم الشرعي والذكاء الأصطناعي',
+    subjects: [],
+    description: 'بحث'
+  }).ok,
+  true
+);
+check(
+  'AI section rejects a plain computing book',
+  evaluateSectionFit('كتب-الذكاء-الاصطناعي', {
+    title: 'المدخل إلى التقنيات الحديثة في الاتصال والتعليم',
+    subjects: ['الحاسوب'],
+    description: 'تعليم'
+  }).reason,
+  'off-section'
+);
 // --- English confidence score (restored dashboard heuristic) ---------------
 const quranItem = {
   title: 'The Noble Quran - English Translation',

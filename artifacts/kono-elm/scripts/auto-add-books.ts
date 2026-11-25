@@ -38,11 +38,11 @@ import {
   completenessMode,
   evaluateLanguage,
   isCompleteCopy,
-  isIslamicTopic,
   minBookPages,
+  evaluateSectionFit,
   type LibraryLang
 } from '../src/lib/book-gates';
-import { categorySearchTerms, sectionRequirementMatches } from '../src/lib/category-queries';
+import { categorySearchTerms } from '../src/lib/category-queries';
 
 interface Category {
   slug: string;
@@ -143,6 +143,10 @@ const config = {
   batchSize: int(process.env.BATCH_SIZE, 2),
   useQueue: !process.argv.includes('--no-queue'),
   maxSearchPages: int(process.env.MAX_SEARCH_PAGES, 6),
+  // Rows per suggest request. The route runs the gates row by row inside a
+  // Worker that has 10ms of CPU on the free plan, so pages stay small; 60 rows
+  // is what a cold isolate can still finish.
+  suggestRows: int(process.env.SUGGEST_ROWS, 60),
   exhaustAfterEmptyScans: int(process.env.EXHAUST_AFTER_EMPTY_SCANS, 3),
   // How often the dashboard switch is re-read during a sweep.
   enabledCheckIntervalMs: int(process.env.AUTOMATION_CHECK_INTERVAL_MS, 15000),
@@ -364,8 +368,10 @@ async function request<T>(
 
       if (!response.ok) {
         const retryable = response.status === 429 || response.status >= 500;
-        if (retryable && attempt < 3) {
-          const waitMs = 5000 * attempt;
+        if (retryable && attempt < 5) {
+          // 1102 (CPU limit) is intermittent: a retry usually lands on a warm
+          // isolate that serves the same request in a few milliseconds.
+          const waitMs = 2000 * 2 ** (attempt - 1);
           log(`  ! HTTP ${response.status} on ${pathname}, retrying in ${waitMs}ms`);
           await new Promise((resolve) => setTimeout(resolve, waitMs));
           continue;
@@ -539,11 +545,14 @@ async function preflight(
 
   // The server applies these gates too, but a deployed build may be older than
   // this script, so the run enforces them itself.
-  if (!isIslamicTopic({ title: candidate.title, description: candidate.description, subjects: meta.subjects }).relevant) {
-    return { ok: false, reason: 'irrelevant-topic' };
-  }
-  if (!sectionRequirementMatches(categorySlug, { title: candidate.title, author: meta.author, subjects: meta.subjects })) {
-    return { ok: false, reason: 'off-section' };
+  const sectionFit = evaluateSectionFit(categorySlug, {
+    title: candidate.title,
+    description: candidate.description,
+    author: meta.author,
+    subjects: meta.subjects
+  });
+  if (!sectionFit.ok) {
+    return { ok: false, reason: sectionFit.reason || 'off-section' };
   }
 
   const existing = await existingBookRow(suggestion.id);
@@ -578,7 +587,8 @@ async function suggest(
       categorySlug: category.slug,
       query: query || category.title,
       lang,
-      page
+      page,
+      rows: config.suggestRows
     }
   });
 }
@@ -933,6 +943,7 @@ async function sweep(): Promise<void> {
   if (!config.dryRun) await saveState(state);
 
   let processed = 0;
+  let consecutiveSectionFailures = 0;
 
   try {
     for (const lang of config.langs) {
@@ -968,7 +979,27 @@ async function sweep(): Promise<void> {
         const remaining = Math.max(0, config.booksPerSection - sectionState.added);
         log(`> ${key} — targeting ${config.booksPerSection}, remaining ${remaining}`);
 
-        await fillSection(lang, category, remaining, state, sectionState);
+        try {
+          await fillSection(lang, category, remaining, state, sectionState);
+          consecutiveSectionFailures = 0;
+        } catch (error) {
+          if (error instanceof StopRequested) throw error;
+          // One section the Worker cannot serve (it returns error 1102 when a
+          // search costs more CPU than the plan allows) must not cost the whole
+          // day: record it and move on, and stop only when the API looks down.
+          consecutiveSectionFailures++;
+          const reason =
+            error instanceof HttpError ? `HTTP ${error.status}` : String((error as any)?.message || error);
+          sectionState.details.push({ id: 'section-error', status: 'error', reason });
+          sectionState.completedAt = nowIso();
+          state.sections[key] = sectionState;
+          if (!config.dryRun) await saveState(state);
+          log(`  ! ${key} failed (${reason}); moving to the next section`);
+          if (consecutiveSectionFailures >= 3) {
+            log('Three sections in a row failed; stopping the sweep');
+            throw error;
+          }
+        }
         processed++;
         await new Promise((resolve) => setTimeout(resolve, 1500));
       }

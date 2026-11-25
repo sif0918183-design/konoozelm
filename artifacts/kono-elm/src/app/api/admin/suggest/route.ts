@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { checkAuth } from '@/lib/admin-auth';
 import { searchBooks } from '@/lib/archive-api';
-import { categorySearchTerm, sectionRequirementMatches } from '@/lib/category-queries';
+import { categorySearchTerm } from '@/lib/category-queries';
 import { supabase } from '@/lib/supabase';
 import {
   completenessMode,
@@ -9,15 +9,26 @@ import {
   englishConfidence,
   evaluateLanguage,
   isCompleteCopy,
-  isIslamicTopic,
+  evaluateSectionFit,
   minBookPages,
   VERIFIED_BONUS,
   type LibraryLang
 } from '@/lib/book-gates';
 
 const MAX_ROWS = 2000;
-const DEFAULT_ROWS = { ar: 600, en: 2000 } as const;
+// Workers on the free plan allow 10ms of CPU per request, and the gates cost
+// time per row: asking archive.org for 2000 rows made every English request fail
+// with error 1102. Pages stay small and the caller pages through them instead.
+const DEFAULT_ROWS = { ar: 400, en: 200 } as const;
 const EXISTENCE_CHUNK = 200;
+
+// The gates run regexes over every row inside a Worker with 10ms of CPU on the
+// free plan; archive.org descriptions run to several kilobytes each, and the
+// markers the gates look for sit in the opening lines.
+function clip(text: string | null | undefined, limit = 400): string {
+  if (!text) return '';
+  return text.length > limit ? text.slice(0, limit) : text;
+}
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const parsed = Number(value);
@@ -95,10 +106,11 @@ export async function POST(request: Request) {
     };
 
     const approved = uniqueBooks.filter((book) => {
+      const description = clip(book.description);
       const verdict = evaluateLanguage(
         {
           title: book.title,
-          description: book.description,
+          description,
           language: book.language,
           imagecount: book.imagecount
         },
@@ -113,7 +125,7 @@ export async function POST(request: Request) {
       // broken scans are dropped, never a title that merely looks like a volume.
       const completeness = isCompleteCopy({
         title: book.title,
-        description: book.description,
+        description,
         imagecount: book.imagecount
       });
       if (!completeness.complete) {
@@ -123,20 +135,17 @@ export async function POST(request: Request) {
       }
       // Archive.org matches category words loosely, so a report on U.S. sanctions
       // reaches "Islamic Finance" and a fleet register reaches "New Muslim Guides".
-      const topic = isIslamicTopic({
+      // Non-religious sections are judged by their own requirement only.
+      const sectionFit = evaluateSectionFit(categorySlug, {
         title: book.title,
-        description: book.description,
+        description,
+        author: book.author,
         subjects: book.subjects
       });
-      if (!topic.relevant) {
-        topicRejected++;
-        reject(book, 'irrelevant-topic');
-        return false;
-      }
-      // A section that names a person or a discipline only takes matching items.
-      if (!sectionRequirementMatches(categorySlug, { title: book.title, author: book.author, subjects: book.subjects })) {
-        offSectionRejected++;
-        reject(book, 'off-section');
+      if (!sectionFit.ok) {
+        if (sectionFit.reason === 'off-section') offSectionRejected++;
+        else topicRejected++;
+        reject(book, sectionFit.reason || 'off-section');
         return false;
       }
       return true;

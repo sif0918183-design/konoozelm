@@ -22,6 +22,27 @@
  * women-in-islam, islamic-history, hadith-books and most fiqh sections already
  * return thousands of items for the title itself.
  */
+/**
+ * Sections whose subject is not religion. The Islamic-topic gate is meaningless
+ * here: applied to "Pharmacy" it rejected real pharmacy books and accepted an
+ * Islamic history title that archive.org matched to the query word by accident.
+ * These sections are gated by their own requirement instead.
+ */
+export const GENERAL_SECTIONS = new Set([
+  'كتب-الصيدلة',
+  'كتب-الهندسة',
+  'كتب-الزراعة',
+  'كتب-الحاسوب-والبرمجة',
+  'كتب-الذكاء-الاصطناعي',
+  'كتب-الفنون',
+  'كتب-الأطفال',
+  'كتب-التنمية-البشرية'
+]);
+
+export function isGeneralSection(categorySlug: string | undefined | null): boolean {
+  return Boolean(categorySlug && GENERAL_SECTIONS.has(categorySlug));
+}
+
 const SECTION_QUERIES: Record<string, string[]> = {
   // English edition
   'quran-translation': ['Quran translation', 'translation of the Quran', 'Quran English'],
@@ -71,12 +92,16 @@ const SECTION_QUERIES: Record<string, string[]> = {
   'كتب-الأطفال': ['كتب الأطفال', 'التربية', 'حكايات'],
   'كتب-التنمية-البشرية': ['التنمية البشرية', 'تطوير الذات', 'مهارات الحياة'],
   'كتب-الحاسوب-والبرمجة': ['الحاسوب', 'البرمجة', 'computer', 'برامج'],
-  'كتب-الذكاء-الاصطناعي': ['الذكاء الاصطناعي', 'الحاسوب', 'البرمجة'],
+  'كتب-الذكاء-الاصطناعي': ['الذكاء الاصطناعي', 'تعلم الآلة', 'التعلم العميق'],
   'كتب-الصيدلة': ['الصيدلة', 'الأدوية', 'علم الأدوية'],
   'كتب-الهندسة': ['الهندسة', 'الميكانيكا', 'الكهرباء'],
   'كتب-الزراعة': ['الزراعة', 'النبات', 'المحاصيل'],
   'كتب-الفنون': ['الفنون', 'الخط العربي', 'الرسم']
-};
+
+  // Sections below are not religious, so the Islamic-topic gate must not apply
+  // to them: it used to reject every real pharmacy or engineering book and let
+  // an Islamic history title through instead.
+  };
 
 /**
  * The UI and the automation both default to the category title, so the route
@@ -105,7 +130,30 @@ const SECTION_REQUIREMENTS: Record<string, RegExp> = {
   'ibn-taymiyyah-books': /\btaymiyyah\b|\btaqi al-din\b/i,
   'ibn-alqayyim-books': /\bqayyim\b|\bjawziyyah\b/i,
   'tajweed-qiraat': /\btajweed\b|\btajwid\b|\bqira'?at\b|\brecitation\b/i,
-  'seerah-prophetic-biography': /\bseerah?\b|\bsirah?\b|\bbiograph|\bprophet\b|\bmuhammad\b/i
+  'seerah-prophetic-biography': /\bseerah?\b|\bsirah?\b|\bbiograph|\bprophet\b|\bmuhammad\b/i,
+
+  // Non-religious sections. Every one of them needs a requirement, because the
+  // Islamic gate no longer filters their candidates. Arabic titles carry the
+  // definite article inside the phrase ("التنمية البشرية"), so a two-word term
+  // has to allow an optional "ال" on each word or it never matches.
+  'كتب-الصيدلة': /صيدل|أدوي|عقاقير|دواء|pharmac|drug|medicament/i,
+  'كتب-الهندسة': /هندس|ميكانيك|كهرباء|مدني|إنشاءات|مساحة|engineering|mechanical|electrical|civil/i,
+  'كتب-الزراعة': /زراع|محاصيل|تربة|بستنة|نبات|agricultur|farming|crop|soil|horticultur/i,
+  'كتب-الحاسوب-والبرمجة': /حاسوب|حاسب|برمج|برنامج|خوارزم|computer|program|software|algorithm|coding/i,
+  'كتب-الذكاء-الاصطناعي': /(?:ال)?ذكاء\s*(?:ال)?[اأإ]صطناعي|(?:ال)?تعلم\s*(?:ال)?آلة|(?:ال)?تعلم\s*(?:ال)?عميق|شبكات\s*عصبية|artificial intelligence|machine learning|deep learning|neural/i,
+  'كتب-الفنون': /فنون|رسم|تصوير|موسيق|نحت|خط\s*عربي|art\b|painting|music|sculpt|calligraph/i,
+  'كتب-الأطفال': /أطفال|طفل|حكايات|قصص|child|kid|stories|story/i,
+  'كتب-التنمية-البشرية': /(?:ال)?تنمية\s*(?:ال)?بشرية|(?:ال)?تطوير\s*(?:ال)?ذات|مهارات\s*(?:ال)?حياة|نجاح|self[- ]?help|personal development|life skills/i
+};
+
+/**
+ * Phrases that make a title look like it belongs to a section while naming
+ * something else: "الهندسة الوراثية" is genetics and "بيت الفنون" is a
+ * publisher. The requirement alone accepted both.
+ */
+const SECTION_EXCLUSIONS: Record<string, RegExp> = {
+  'كتب-الهندسة': /وراث|جيني|genetic/i,
+  'كتب-الفنون': /(?:بيت|دار|مكتبة|مؤسسة|وزارة|كلية|جامعة)\s*(?:ال)?فنون/i
 };
 
 /**
@@ -122,5 +170,7 @@ export function sectionRequirementMatches(
   if (!requirement) return true;
   const subjects = Array.isArray(item.subjects) ? item.subjects.join(' ') : item.subjects || '';
   const haystack = [item.title, item.author, subjects].filter(Boolean).join(' ');
+  const exclusion = SECTION_EXCLUSIONS[categorySlug];
+  if (exclusion && exclusion.test(haystack)) return false;
   return requirement.test(haystack);
 }

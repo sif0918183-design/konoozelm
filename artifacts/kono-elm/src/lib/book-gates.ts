@@ -6,6 +6,8 @@
  * database without passing the same checks.
  */
 
+import { isGeneralSection, sectionRequirementMatches } from './category-queries';
+
 export type LibraryLang = 'ar' | 'en';
 
 export interface GateInput {
@@ -575,4 +577,35 @@ export function englishTextVerdict(sample: string): TextVerdict {
       stopwordRatio >= MIN_STOPWORD_RATIO &&
       distinctStopwords >= MIN_DISTINCT_STOPWORDS
   };
+}
+
+export interface SectionVerdict {
+  ok: boolean;
+  reason?: 'irrelevant-topic' | 'off-section';
+}
+
+/**
+ * Whether a candidate belongs in a section. Religious sections still need an
+ * Islamic topic plus their own requirement; the non-religious sections skip the
+ * Islamic check and rely on the requirement alone, because applying both left
+ * "Pharmacy" unable to accept a pharmacy book.
+ */
+export function evaluateSectionFit(
+  categorySlug: string | undefined | null,
+  item: { title?: string | null; author?: string | null; subjects?: string[] | string | null; description?: string | null }
+): SectionVerdict {
+  const fitsSection = sectionRequirementMatches(categorySlug || undefined, {
+    title: item.title,
+    author: item.author,
+    subjects: item.subjects
+  });
+
+  if (isGeneralSection(categorySlug)) {
+    return fitsSection ? { ok: true } : { ok: false, reason: 'off-section' };
+  }
+
+  if (!isIslamicTopic({ title: item.title, description: item.description, subjects: item.subjects }).relevant) {
+    return { ok: false, reason: 'irrelevant-topic' };
+  }
+  return fitsSection ? { ok: true } : { ok: false, reason: 'off-section' };
 }
