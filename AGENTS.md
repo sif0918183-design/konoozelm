@@ -1,0 +1,113 @@
+# AGENTS.md
+
+Working notes for agents in this repository. Keep it short and factual.
+
+## Layout
+
+- `artifacts/kono-elm` — the Next.js 14 App Router app (Arabic + English editions
+  of the library). All work below happens inside this folder.
+- Admin UI: `src/app/admin`. Admin API: `src/app/api/admin/**`.
+- Data access for the public site: `src/lib/seo-data.ts` (every query is scoped
+  by `lang`, ar is the default).
+
+## Commands
+
+`pnpm` is not on `PATH` in the dev container; use the local binary:
+
+```bash
+cd artifacts/kono-elm
+/tmp/pnpm/node_modules/.bin/pnpm exec tsc -p tsconfig.json --noEmit
+/tmp/pnpm/node_modules/.bin/pnpm exec next build
+/tmp/pnpm/node_modules/.bin/pnpm exec tsx scripts/<file>.ts
+```
+
+Package scripts: `test:gates`, `test:fallback`, `test:keys`, `test:security`,
+`test:automation`, `auto:add`.
+
+Note: `tsconfig` targets ES5, so do not iterate `Map`/`Set` with `for...of`
+use `.forEach` or `Array.from`. `scripts/*.ts` compile as CJS: no top-level
+`await` (wrap in `async function main()`).
+
+## Admin authentication (`src/lib/*`)
+
+- `session-format.ts` — pure token format `v1.<expiresAtMs>.<nonce>.<hmac256>`,
+  imported by both the Node runtime and the Edge middleware. Keep it dependency
+  free.
+- `session.ts` — signing/verification with `node:crypto` (route handlers).
+- `middleware.ts` — verifies the same token with Web Crypto (Edge runtime).
+- `rate-limit.ts` — in-memory login throttle (per serverless instance).
+- `admin-auth.ts` — `checkAuth()` used by every admin API route.
+- Env: `ADMIN_PASSWORD` (required), `ADMIN_SESSION_SECRET` (optional HMAC key),
+  `ADMIN_SESSION_TTL_HOURS` (24), `ADMIN_AUTH_MAX_FAILURES` (5),
+  `ADMIN_AUTH_WINDOW_MS`, `ADMIN_AUTH_BLOCK_MS`.
+
+## Book gates (`src/lib/book-gates.ts`)
+
+- `evaluateLanguage()` — rejects metadata/title languages that do not match the
+  edition (whole-token matching, so "Bengali" never matches "eng").
+- `isCompleteCopy()` — lenient by default: rejects only explicit "incomplete"
+  labels, `imagecount <= 0`, items with no downloadable file, and scans below
+  `MIN_BOOK_PAGES` (default 5, `0` disables). Title heuristics (juz'/volume/
+  surah) only apply with `BOOK_COMPLETENESS=strict`.
+- Reused by the suggest API, the bulk API and the automation script, so a rule
+  change lands in one place.
+
+## Groq keys (`src/lib/groq-keys.ts`)
+
+Three production keys are defined in code (the `GROQ_API_KEY` secret is no
+longer read). Requests use the active key; a failing key is parked for a
+cooldown and the next key takes over, wrapping back to the first after the last
+(`key 1 → 2 → 3 → 1`). 429 uses the TPM delay reported by Groq, 401/403 parks the
+key for an hour, other errors for 15s. When every key is cooling down longer
+than `GROQ_MAX_COOLDOWN_WAIT_MS` (60s) the call gives up and the OpenAI /
+fallback path takes over.
+
+- `GROQ_API_KEYS="k1,k2,k3"` overrides the built-in list at runtime (tests set
+  it so they never touch the real keys).
+- `redactGroqKeys()` strips key material from logs/errors; logs name the index
+  (`key 2/3`) only.
+
+## Automation (`scripts/auto-add-books.ts`)
+
+Wraps the admin API (login → categories → suggest → bulk) for every section.
+
+```bash
+ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once --dry-run
+ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once
+```
+
+- Key env: `BASE_URL`, `BOOKS_PER_CATEGORY` (default 1), `MAX_BOOKS_PER_RUN`
+  (0 = unlimited), `BATCH_SIZE`, `MAX_SEARCH_PAGES`,
+  `EXHAUST_AFTER_EMPTY_SCANS`, `RUN_AT_UTC`, `ALLOW_CROSS_LANGUAGE_DUPLICATES`,
+  `ALLOW_SECTION_MOVE`, `ALLOW_FALLBACK_CONTENT`.
+- Runtime files (git-ignored, in `.automation/`): `state.json`,
+  `logs/<day>.log`, `reports/<day>.md`, and the `STOP` kill switch.
+- State is per UTC day; a completed day starts again when the day changes.
+- The admin dashboard switch wins: the script reads
+  `GET /api/admin/automation` after login and does nothing while it is off, and
+  re-reads it every `AUTOMATION_CHECK_INTERVAL_MS` (15s) so turning it off stops
+  a running sweep before the next write. It posts the outcome back with `POST`
+  (completed / stopped / failed / disabled) for the dashboard's "last run" card.
+  If the switch cannot be read at all (old deployment, network) the run refuses
+  to start; `SKIP_DASHBOARD_SWITCH=true` is the deliberate override for manual
+  runs.
+- Daily runner: `.github/workflows/auto-add-books.yml` (03:15 UTC, manual
+  `workflow_dispatch` too). It only needs the `ADMIN_PASSWORD` secret; the
+  switch, the caps and the settings come from the dashboard.
+
+## Database
+
+- `scripts/automation_settings.sql` creates the dashboard switch table
+  (`automation_settings`, one row, `enabled` defaults to false).
+- `scripts/fix_seo_books_unique_lang.sql` must be applied (Supabase SQL editor)
+  before the same Archive.org item can live in both editions. It backs the table
+  up first. No env var is required: `saveSeoBook` upserts on `(archive_id, lang)`
+  and falls back to the legacy `archive_id` key with a warning if the migration
+  is missing (`SEO_BOOKS_UNIQUE_SCOPE=archive_id` forces the legacy key).
+
+## Gotchas
+
+- `react.cache` only exists inside Next, so `src/lib/archive-api.ts` falls back
+  to the uncached function when imported from plain Node (scripts/tests).
+- Very long `cat > file <<'EOF'` heredocs can be truncated by the terminal
+  tool; prefer the file editor for files over ~200 lines.

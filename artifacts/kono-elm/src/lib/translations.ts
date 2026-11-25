@@ -153,6 +153,7 @@ export interface TranslationKeys {
   admin_ai_magic_working: string;
   admin_ai_magic_desc: string;
   admin_added_already: string;
+  admin_exists_other_section: string;
   admin_rejected: string;
   admin_new: string;
   admin_tab_arabic: string;
@@ -176,6 +177,31 @@ export interface TranslationKeys {
   admin_conn_error: string;
   admin_donations: string;
   admin_donation_settings: string;
+  admin_tab_automation: string;
+  admin_automation_title: string;
+  admin_automation_subtitle: string;
+  admin_automation_enabled: string;
+  admin_automation_disabled: string;
+  admin_automation_toggle_on: string;
+  admin_automation_toggle_off: string;
+  admin_automation_books_per_section: string;
+  admin_automation_max_per_run: string;
+  admin_automation_max_per_run_hint: string;
+  admin_automation_min_pages: string;
+  admin_automation_save: string;
+  admin_automation_saving: string;
+  admin_automation_saved: string;
+  admin_automation_last_run: string;
+  admin_automation_never_run: string;
+  admin_automation_needs_migration: string;
+  admin_automation_runner_hint: string;
+  admin_automation_summary: string;
+  admin_automation_added: string;
+  admin_automation_status_completed: string;
+  admin_automation_status_stopped: string;
+  admin_automation_status_failed: string;
+  admin_automation_status_disabled: string;
+  admin_automation_save_error: string;
   admin_donations_list: string;
   admin_donation_enabled: string;
   admin_show_donation_button: string;
@@ -396,6 +422,7 @@ export const translations: Record<Language, TranslationKeys> = {
     admin_ai_magic_working: 'جاري العمل على سحر الذكاء الاصطناعي...',
     admin_ai_magic_desc: 'نقوم الآن بجلب أفضل النسخ، توليد محتوى SEO احترافي، وبناء الصفحات آلياً. يرجى عدم إغلاق النافذة.',
     admin_added_already: 'مضاف مسبقاً',
+    admin_exists_other_section: 'موجود في قسم آخر',
     admin_rejected: 'مستبعد',
     admin_new: 'جديد',
     admin_tab_arabic: 'المحتوى العربي',
@@ -419,6 +446,31 @@ export const translations: Record<Language, TranslationKeys> = {
     admin_conn_error: 'خطأ في الاتصال',
     admin_donations: 'التبرعات',
     admin_donation_settings: 'إعدادات التبرعات',
+    admin_tab_automation: 'الأتمتة',
+    admin_automation_title: 'أتمتة إضافة الكتب اليومية',
+    admin_automation_subtitle: 'مفتاح التشغيل والإيقاف يقرأه المشغّل اليومي قبل أن يبدأ، فإذا كان مطفأً لا يُضاف أي كتاب.',
+    admin_automation_enabled: 'الأتمتة مفعّلة',
+    admin_automation_disabled: 'الأتمتة موقوفة',
+    admin_automation_toggle_on: 'تشغيل',
+    admin_automation_toggle_off: 'إيقاف',
+    admin_automation_books_per_section: 'عدد الكتب لكل قسم في اليوم',
+    admin_automation_max_per_run: 'أقصى عدد كتب في التشغيل الواحد',
+    admin_automation_max_per_run_hint: 'صفر = بلا حد',
+    admin_automation_min_pages: 'أقل عدد صفحات مقبول للنسخة',
+    admin_automation_save: 'حفظ الإعدادات',
+    admin_automation_saving: 'جارٍ الحفظ...',
+    admin_automation_saved: 'تم الحفظ',
+    admin_automation_last_run: 'آخر تشغيل',
+    admin_automation_never_run: 'لم يعمل بعد',
+    admin_automation_needs_migration: 'جدول الإعدادات غير موجود. شغّل scripts/automation_settings.sql في Supabase أولاً.',
+    admin_automation_runner_hint: 'المشغّل: GitHub Actions يومياً. الإيقاف من هنا يمنع التشغيل التالي فوراً، والتشغيل يعيده في الموعد اليومي القادم.',
+    admin_automation_summary: 'ملخص',
+    admin_automation_added: 'أُضيف',
+    admin_automation_status_completed: 'اكتمل',
+    admin_automation_status_stopped: 'أُوقف',
+    admin_automation_status_failed: 'فشل',
+    admin_automation_status_disabled: 'لم يعمل: الأتمتة موقوفة',
+    admin_automation_save_error: 'فشل حفظ الإعدادات',
     admin_donations_list: 'سجل التبرعات',
     admin_donation_enabled: 'تفعيل نظام التبرعات',
     admin_show_donation_button: 'إظهار زر التبرع الثابت',
@@ -637,6 +689,7 @@ export const translations: Record<Language, TranslationKeys> = {
     admin_ai_magic_working: 'AI Magic in Progress...',
     admin_ai_magic_desc: 'We are fetching the best copies, generating professional SEO content, and building pages automatically. Please do not close this window.',
     admin_added_already: 'Already Added',
+    admin_exists_other_section: 'In another section',
     admin_rejected: 'Rejected',
     admin_new: 'New',
     admin_tab_arabic: 'المحتوى العربي',
@@ -660,6 +713,31 @@ export const translations: Record<Language, TranslationKeys> = {
     admin_conn_error: 'Connection error',
     admin_donations: 'Donations',
     admin_donation_settings: 'Donation Settings',
+    admin_tab_automation: 'Automation',
+    admin_automation_title: 'Daily book automation',
+    admin_automation_subtitle: 'The daily runner reads this switch before it starts; while it is off nothing is added.',
+    admin_automation_enabled: 'Automation is ON',
+    admin_automation_disabled: 'Automation is OFF',
+    admin_automation_toggle_on: 'Start',
+    admin_automation_toggle_off: 'Stop',
+    admin_automation_books_per_section: 'Books per section per day',
+    admin_automation_max_per_run: 'Max books per run',
+    admin_automation_max_per_run_hint: '0 = no limit',
+    admin_automation_min_pages: 'Minimum pages for a copy',
+    admin_automation_save: 'Save settings',
+    admin_automation_saving: 'Saving...',
+    admin_automation_saved: 'Saved',
+    admin_automation_last_run: 'Last run',
+    admin_automation_never_run: 'Has not run yet',
+    admin_automation_needs_migration: 'Settings table is missing. Run scripts/automation_settings.sql in Supabase first.',
+    admin_automation_runner_hint: 'Runner: GitHub Actions, daily. Stopping here blocks the next run immediately; starting again resumes at the next daily slot.',
+    admin_automation_summary: 'Summary',
+    admin_automation_added: 'added',
+    admin_automation_status_completed: 'Completed',
+    admin_automation_status_stopped: 'Stopped',
+    admin_automation_status_failed: 'Failed',
+    admin_automation_status_disabled: 'Skipped: automation is off',
+    admin_automation_save_error: 'Failed to save settings',
     admin_donations_list: 'Donations Log',
     admin_donation_enabled: 'Enable Donations',
     admin_show_donation_button: 'Show Fixed Donation Button',

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { checkAuth } from '@/lib/admin-auth';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getDeterministicSuffix, getShortSlug } from '@/lib/slug-utils';
 
@@ -9,6 +10,8 @@ export const dynamic = 'force-dynamic';
  * Supports start_from parameter, batch size of 10, and detailed status reporting.
  */
 export async function GET(request: Request) {
+  if (!checkAuth()) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
   if (!supabaseAdmin) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { searchParams } = new URL(request.url);

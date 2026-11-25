@@ -1,5 +1,10 @@
-import { cache } from 'react';
+import * as React from 'react';
 import { normalizeYear, safeFetch } from './utils';
+
+// Next.js exposes React's request-scoped `cache`; plain Node (scripts, tests)
+// does not, so fall back to the uncached function there.
+const cache: <T>(fn: T) => T =
+  typeof (React as any).cache === 'function' ? (React as any).cache : (fn) => fn;
 
 export interface BookFile {
   name: string;
@@ -16,6 +21,9 @@ export interface Book {
   publisher?: string;
   description?: string;
   language?: string;
+  imagecount?: number;
+  /** archive.org subject tags; the relevance gate reads them when a title is opaque. */
+  subjects?: string[];
   coverImage?: string;
   downloadLink?: string;
   previewLink?: string;
@@ -138,7 +146,8 @@ function normalizeField(field: any): string {
 export async function searchBooks(
   query: string,
   page: number = 1,
-  pageSize: number = 20
+  pageSize: number = 20,
+  options: { language?: 'ar' | 'en' } = {}
 ): Promise<SearchResult> {
   const trimmedQuery = query.trim();
 
@@ -146,11 +155,19 @@ export async function searchBooks(
     return { books: [], totalResults: 0, page, hasMore: false };
   }
 
+  // Archive.org accepts language filters inside the query; applying it here
+  // removes Urdu/Persian/French items before we spend any scoring on them.
+  const languageClause = options.language === 'ar'
+    ? ' AND language:(Arabic OR ara)'
+    : options.language === 'en'
+      ? ' AND language:(English OR eng)'
+      : '';
+
   // Use Archive.org's native relevance ranking by passing the query directly
   // and restricting to PDF and Texts as required by the application.
   const params = new URLSearchParams({
-    q: `(${trimmedQuery}) AND format:pdf AND mediatype:texts`,
-    fl: 'identifier,title,creator,date,publisher,description,downloadable,language,format',
+    q: `(${trimmedQuery}) AND format:pdf AND mediatype:texts${languageClause}`,
+    fl: 'identifier,title,creator,date,publisher,description,downloadable,language,format,imagecount,subject',
     rows: pageSize.toString(),
     page: page.toString(),
     output: 'json',
@@ -179,6 +196,8 @@ export async function searchBooks(
     year: normalizeYear(doc.date),
     publisher: normalizeField(doc.publisher),
     description: normalizeField(doc.description),
+    imagecount: typeof doc.imagecount === 'number' ? doc.imagecount : undefined,
+    subjects: Array.isArray(doc.subject) ? doc.subject.filter(Boolean) : doc.subject ? [String(doc.subject)] : undefined,
     coverImage: `https://archive.org/download/${doc.identifier}/page/n0.jpg`,
     previewLink: `https://archive.org/details/${doc.identifier}`,
     firstPageImageUrl: `https://archive.org/download/${doc.identifier}/page/n0.jpg`,
@@ -194,6 +213,27 @@ export async function searchBooks(
     page,
     hasMore,
   };
+}
+
+const OCR_SAMPLE_BYTES = 60000;
+
+/**
+ * First bytes of an item's OCR text. Used to check the actual language of a
+ * book: archive.org metadata declares "English" for many translations.
+ */
+export async function fetchOcrSample(ocrUrl: string, maxBytes = OCR_SAMPLE_BYTES): Promise<string | null> {
+  try {
+    const response = await fetch(ocrUrl, {
+      headers: { Range: `bytes=0-${maxBytes - 1}` },
+      signal: AbortSignal.timeout(20000)
+    });
+    if (!response.ok && response.status !== 206) return null;
+    const text = await response.text();
+    return text.slice(0, maxBytes);
+  } catch (error) {
+    console.warn('Error fetching OCR sample:', error);
+    return null;
+  }
 }
 
 /**
@@ -287,3 +327,65 @@ async function getBookDetailsUncached(identifier: string): Promise<Book | null> 
 }
 
 export const getBookDetails = cache(getBookDetailsUncached);
+
+export interface BookMetadata {
+  identifier: string;
+  title: string;
+  author: string;
+  description: string;
+  language: string;
+  imagecount?: number;
+  files: BookFile[];
+  /** Link to the item's OCR text, when archive.org produced one. */
+  ocrUrl?: string;
+}
+
+/**
+ * Fetches the raw Archive.org metadata needed by the admin gates
+ * (language, page count and the real PDF list). Not React-cached: the
+ * bulk pipeline fetches each identifier exactly once.
+ */
+export async function getBookMetadata(identifier: string): Promise<BookMetadata | null> {
+  if (!identifier) return null;
+
+  try {
+    const response = await safeFetch(`${ARCHIVE_METADATA_BASE}${identifier}`);
+    if (!response || !response.ok) return null;
+
+    const data = await response.json();
+    const metadata = data.metadata || {};
+    const files = data.files || [];
+
+    const pdfFiles: BookFile[] = files
+      .filter((file: any) =>
+        file.name &&
+        file.name.toLowerCase().endsWith('.pdf') &&
+        !file.name.toLowerCase().endsWith('_text.pdf')
+      )
+      .map((file: any) => ({
+        name: file.title || file.name.replace('.pdf', '').replace(/_/g, ' '),
+        url: `https://archive.org/download/${identifier}/${encodeURIComponent(file.name)}`,
+        format: file.format,
+        size: file.size
+      }));
+
+    const rawImageCount = Number(metadata.imagecount);
+    const ocrFile = files.find((file: any) => file.name && file.name.toLowerCase().endsWith('_djvu.txt'));
+
+    return {
+      identifier,
+      title: normalizeField(metadata.title),
+      author: normalizeField(metadata.creator || metadata.author),
+      description: normalizeField(metadata.description),
+      language: normalizeField(metadata.language),
+      imagecount: Number.isFinite(rawImageCount) && rawImageCount > 0 ? rawImageCount : undefined,
+      files: pdfFiles,
+      ocrUrl: ocrFile
+        ? `https://archive.org/download/${identifier}/${encodeURIComponent(ocrFile.name)}`
+        : undefined
+    };
+  } catch (error) {
+    console.error('Error getting book metadata:', error);
+    return null;
+  }
+}

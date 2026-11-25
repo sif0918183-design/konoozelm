@@ -3,7 +3,8 @@ import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen, ChevronLeft } from 'lucide-react';
-import { getCategoryBySlug, getBooksByCategory } from '@/lib/seo-data';
+import { getCategories, getCategoryBySlug, getBooksByCategory } from '@/lib/seo-data';
+import { languageAlternates } from '@/lib/alternates';
 import SearchStateCleaner from '@/components/SearchStateCleaner';
 import BookCard from '@/components/BookCard';
 import { translations } from '@/lib/translations';
@@ -20,6 +21,14 @@ interface Props {
   params: { categorySlug: string };
 }
 
+// Without this the section pages are dynamic: every crawl re-rendered them and
+// answered `no-store`. Listing the sections makes the route ISR, and a section
+// added later is rendered on demand and then cached.
+export async function generateStaticParams() {
+  const categories = await getCategories('en');
+  return categories.map((category) => ({ categorySlug: category.slug }));
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const slug = decodeURIComponent(params.categorySlug);
   const category = await getCategoryBySlug(slug, 'en');
@@ -32,11 +41,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: category.description.substring(0, 160),
     alternates: {
       canonical: `${siteUrl}/en/${params.categorySlug}`,
-      languages: {
-        'ar': `${siteUrl}/${params.categorySlug}`,
-        'en': `${siteUrl}/en/${params.categorySlug}`,
-        'x-default': `${siteUrl}/en/${params.categorySlug}`,
-      },
+      // Sections are separate rows per edition with unrelated slugs, so there is
+      // no alternate to point at: /<english-slug> answered 404 for all of them.
+      languages: languageAlternates({
+        siteUrl,
+        lang: 'en',
+        paths: { en: `/en/${params.categorySlug}` }
+      }),
     },
   };
 }

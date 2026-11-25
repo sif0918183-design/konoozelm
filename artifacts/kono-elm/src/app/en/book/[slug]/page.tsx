@@ -3,13 +3,14 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { BookOpen, User, Tag, ChevronLeft, Book as BookIcon, Sparkles, Globe, HelpCircle } from 'lucide-react';
-import { getBookByArchiveId, getBooksByCategory, getBooksByAuthor, getBookBySlug, getBookBySuffix, saveSeoBook, saveCategory } from '@/lib/seo-data';
+import { getBookByArchiveId, getBooksByCategory, getBooksByAuthor, getBookBySlug, getBookBySuffix, getRecentBooks, saveSeoBook, saveCategory } from '@/lib/seo-data';
 import { getBookDetails, getBookFiles } from '@/lib/archive-api';
 import BookCard from '@/components/BookCard';
 
-export const revalidate = 600;
+export const revalidate = 86400; // a stored book does not change
 import { generateEnglishSlug, getSiteUrl, isAuthorUnknown } from '@/lib/utils';
 import { getShortSlug, isNewDeterministicSlug, extractSuffix } from '@/lib/slug-utils';
+import { languageAlternates } from '@/lib/alternates';
 import { translations } from '@/lib/translations';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import { generateBookDescription } from '@/lib/groq';
@@ -20,6 +21,15 @@ import AdverticaAd from '@/components/AdverticaAd';
 
 interface Props {
   params: { slug: string };
+}
+
+// See the Arabic page: prerendering a few paths is what makes this route ISR
+// instead of dynamic, and ISR is what the incremental cache can store.
+export async function generateStaticParams() {
+  const books = await getRecentBooks(50, 'en');
+  return books.map((book) => ({
+    slug: book.new_slug || getShortSlug(book.title, book.archiveId, 'en')
+  }));
 }
 
 const cleanDescription = (description: string) => {
@@ -91,19 +101,27 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const siteUrl = getSiteUrl();
 
-  const arIdeal = getShortSlug(title || archiveDetails?.title || '', archiveId, 'ar');
   const enIdeal = getShortSlug(title || archiveDetails?.title || '', archiveId, 'en');
+  const canonicalPath = `/en/book/${encodeURIComponent(seoBook?.new_slug || enIdeal)}`;
+  // The Arabic edition has its own slug and may not exist at all, so the
+  // alternate is only published when that row is really there.
+  const arabicEdition = archiveId ? await getBookByArchiveId(archiveId, 'ar') : undefined;
+  const arabicPath = arabicEdition
+    ? `/book/${encodeURIComponent(
+        arabicEdition.new_slug || getShortSlug(arabicEdition.title, arabicEdition.archiveId, 'ar')
+      )}`
+    : undefined;
 
   return {
     title,
     description: description.substring(0, 160),
     alternates: {
-      canonical: `${siteUrl}/en/book/${encodeURIComponent(seoBook?.new_slug || enIdeal)}`,
-      languages: {
-        'ar': `${siteUrl}/book/${encodeURIComponent(seoBook?.new_slug || arIdeal)}`,
-        'en': `${siteUrl}/en/book/${encodeURIComponent(seoBook?.new_slug || enIdeal)}`,
-        'x-default': `${siteUrl}/en/book/${encodeURIComponent(seoBook?.new_slug || enIdeal)}`,
-      },
+      canonical: `${siteUrl}${canonicalPath}`,
+      languages: languageAlternates({
+        siteUrl,
+        lang: 'en',
+        paths: { ar: arabicPath, en: canonicalPath }
+      }),
     },
     openGraph: {
       title: seoBook?.title || archiveDetails?.title,

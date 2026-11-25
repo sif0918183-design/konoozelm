@@ -50,14 +50,15 @@ export async function DELETE(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const archiveId = searchParams.get('archiveId');
+  const lang = searchParams.get('lang') || undefined;
 
   if (!archiveId) return NextResponse.json({ error: 'Archive ID required' }, { status: 400 });
 
   try {
     // Get book info before deletion for revalidation
-    const book = await getBookByArchiveId(archiveId);
+    const book = await getBookByArchiveId(archiveId, lang);
 
-    await deleteSeoBook(archiveId);
+    await deleteSeoBook(archiveId, lang);
 
     // Revalidate paths if book existed
     if (book) {

@@ -5,9 +5,15 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 // Service role key for admin operations (must be set in Vercel environment variables)
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
-// Public client for searching and reading
-export const supabase = supabaseUrl && supabaseAnonKey
-  ? createClient(supabaseUrl, supabaseAnonKey)
+// Public client for searching and reading. On the server the service key stands
+// in when the anon key is absent: a Worker deployment that only carries the
+// service key otherwise loses every database route ("Supabase not configured"),
+// which is how the sitemap went empty once. The fallback never reaches the
+// browser, where the service key is undefined.
+const readKey = supabaseAnonKey || (typeof window === 'undefined' ? supabaseServiceKey : '');
+
+export const supabase = supabaseUrl && readKey
+  ? createClient(supabaseUrl, readKey)
   : null;
 
 /**
