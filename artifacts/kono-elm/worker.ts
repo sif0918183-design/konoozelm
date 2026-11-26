@@ -84,9 +84,11 @@ async function tick(env: Env, force = false): Promise<string> {
   if (!row) return 'no automation settings row';
   if (!row.enabled) return 'automation is off in the dashboard';
 
-  const completedToday =
-    row.last_run_at && String(row.last_run_at).slice(0, 10) === utcDay() && row.last_run_status === 'completed';
-  if (!force && completedToday) return `already completed today at ${row.last_run_at}`;
+  const handledToday =
+    row.last_run_at &&
+    String(row.last_run_at).slice(0, 10) === utcDay() &&
+    (row.last_run_status === 'completed' || row.last_run_status === 'disabled');
+  if (!force && handledToday) return `already handled today at ${row.last_run_at} (${row.last_run_status})`;
 
   const lastDispatch = await env.NEXT_INC_CACHE_KV.get(DISPATCH_KEY);
   if (lastDispatch && Date.now() - Date.parse(lastDispatch) < DISPATCH_COOLDOWN_MS) {
@@ -114,12 +116,15 @@ async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): 
   if (url.pathname === '/__cron/status') {
     const lastTick = (await env.NEXT_INC_CACHE_KV.get(TICK_KEY)) || 'never';
     const lastDispatch = (await env.NEXT_INC_CACHE_KV.get(DISPATCH_KEY)) || 'never';
-    return new Response(`last tick: ${lastTick}\nlast dispatch: ${lastDispatch}`, {
+    const row = await settings(env).catch((error: any) => ({ error: String(error?.message || error) }));
+    return new Response(`last tick: ${lastTick}\nlast dispatch: ${lastDispatch}\nsettings: ${JSON.stringify(row)}`, {
       headers: { 'content-type': 'text/plain' }
     });
   }
 
-  const result = await tick(env, url.searchParams.get('force') === '1');
+  const result = await tick(env, url.searchParams.get('force') === '1').catch(
+    (error: any) => `tick failed: ${error?.message || error}`
+  );
   return new Response(result, { headers: { 'content-type': 'text/plain' } });
 }
 
