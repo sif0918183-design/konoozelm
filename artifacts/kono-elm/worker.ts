@@ -37,6 +37,7 @@ interface Env {
 
 const REPO = 'sif0918183-design/konoozelm';
 const DISPATCH_KEY = 'automation:last-dispatch';
+const TICK_KEY = 'automation:last-tick';
 const DISPATCH_COOLDOWN_MS = 45 * 60 * 1000;
 
 function log(message: string): void {
@@ -76,16 +77,16 @@ async function dispatchSweep(env: Env): Promise<void> {
   await env.NEXT_INC_CACHE_KV.put(DISPATCH_KEY, new Date().toISOString());
 }
 
-async function tick(env: Env): Promise<string> {
+async function tick(env: Env, force = false): Promise<string> {
   if (!env.GITHUB_DISPATCH_TOKEN) return 'GITHUB_DISPATCH_TOKEN is missing';
 
   const row = await settings(env);
   if (!row) return 'no automation settings row';
   if (!row.enabled) return 'automation is off in the dashboard';
 
-  if (row.last_run_at && String(row.last_run_at).slice(0, 10) === utcDay() && row.last_run_status === 'completed') {
-    return `already completed today at ${row.last_run_at}`;
-  }
+  const completedToday =
+    row.last_run_at && String(row.last_run_at).slice(0, 10) === utcDay() && row.last_run_status === 'completed';
+  if (!force && completedToday) return `already completed today at ${row.last_run_at}`;
 
   const lastDispatch = await env.NEXT_INC_CACHE_KV.get(DISPATCH_KEY);
   if (lastDispatch && Date.now() - Date.parse(lastDispatch) < DISPATCH_COOLDOWN_MS) {
@@ -100,31 +101,40 @@ async function tick(env: Env): Promise<string> {
  * `/__cron/status` and `/__cron/run` exist because a cron trigger gives no
  * visible signal when it is misconfigured; both need CRON_DEBUG_TOKEN.
  */
-export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const url = new URL(request.url);
-    if (url.pathname !== '/__cron/status' && url.pathname !== '/__cron/run') {
-      return (handler as any).fetch(request, env, ctx);
-    }
-
-    if (!env.CRON_DEBUG_TOKEN || url.searchParams.get('token') !== env.CRON_DEBUG_TOKEN) {
-      return new Response('not found', { status: 404 });
-    }
-
-    if (url.pathname === '/__cron/status') {
-      const lastDispatch = (await env.NEXT_INC_CACHE_KV.get(DISPATCH_KEY)) || 'never';
-      return new Response(`last dispatch: ${lastDispatch}`, { headers: { 'content-type': 'text/plain' } });
-    }
-
-    const result = await tick(env);
-    return new Response(result, { headers: { 'content-type': 'text/plain' } });
+async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.pathname !== '/__cron/status' && url.pathname !== '/__cron/run') {
+    return (handler as any).fetch(request, env, ctx);
   }
-};
 
-export const scheduled = async (event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> => {
+  if (!env.CRON_DEBUG_TOKEN || url.searchParams.get('token') !== env.CRON_DEBUG_TOKEN) {
+    return new Response('not found', { status: 404 });
+  }
+
+  if (url.pathname === '/__cron/status') {
+    const lastTick = (await env.NEXT_INC_CACHE_KV.get(TICK_KEY)) || 'never';
+    const lastDispatch = (await env.NEXT_INC_CACHE_KV.get(DISPATCH_KEY)) || 'never';
+    return new Response(`last tick: ${lastTick}\nlast dispatch: ${lastDispatch}`, {
+      headers: { 'content-type': 'text/plain' }
+    });
+  }
+
+  const result = await tick(env, url.searchParams.get('force') === '1');
+  return new Response(result, { headers: { 'content-type': 'text/plain' } });
+}
+
+async function scheduledHandler(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+  ctx.waitUntil(
+    env.NEXT_INC_CACHE_KV
+      .put(TICK_KEY, `${new Date().toISOString()} cron=${event.cron}`)
+      .catch(() => undefined)
+  );
   ctx.waitUntil(
     tick(env)
       .then((result) => log(`${event.cron}: ${result}`))
       .catch((error: any) => log(`tick failed: ${error?.message || error}`))
   );
-};
+}
+
+export default { fetch: fetchHandler, scheduled: scheduledHandler };
+export { scheduledHandler as scheduled };
