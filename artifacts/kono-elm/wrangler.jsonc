@@ -6,9 +6,6 @@
   "compatibility_flags": [
     "nodejs_compat"
   ],
-  "triggers": {
-    "crons": ["*/30 * * * *"]
-  },
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
