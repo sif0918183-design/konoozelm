@@ -1,0 +1,18 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "konoozelm-cron",
+  "main": "worker.ts",
+  "compatibility_date": "2024-09-23",
+  "triggers": {
+    "crons": ["*/30 * * * *"]
+  },
+  "kv_namespaces": [
+    {
+      "binding": "CRON_KV",
+      "id": "e2eaac6717b04125b01e1562c56498b8"
+    }
+  ],
+  "vars": {
+    "SITE_URL": "https://hudalibrary.com"
+  }
+}
