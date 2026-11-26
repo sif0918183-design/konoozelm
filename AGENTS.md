@@ -120,3 +120,19 @@ ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once
   resources) on a share of requests. Keep `rows` near 60 and descriptions
   clipped; `scripts/auto-add-books.ts` retries a 503 five times and skips a
   section instead of aborting the sweep.
+- GitHub Actions never fires `schedule` events for this repository (zero
+  scheduled runs across two cron workflows, and a `*/15` probe stayed silent for
+  three slots). The daily sweep is therefore dispatched by the Cloudflare cron
+  in `artifacts/kono-elm/worker.ts`, which reads `automation_settings` from
+  Supabase and posts `repository_dispatch: daily-sweep`; the workflow still runs
+  `--skip-if-ran-today` so a late or duplicate dispatch does nothing.
+- A Worker cannot fetch its own hostname (`hudalibrary.com` and the
+  `workers.dev` host both loop back and time out with 522), so anything the
+  cron needs has to come from Supabase, KV or another origin.
+- Cloudflare only runs the cron when `scheduled` sits on the **default export
+  object**; a named `scheduled` export alone logs "Handler does not export a
+  scheduled() function".
+- `npx wrangler deploy` sometimes uploads the stale `.open-next/worker.js`
+  instead of `main: worker.ts`. Always re-check after deploying:
+  `curl -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" .../workers/scripts/konoozelm-huda | grep -c __cron`
+  (must be > 0) or call `/__cron/status?token=$CRON_DEBUG_TOKEN`.
