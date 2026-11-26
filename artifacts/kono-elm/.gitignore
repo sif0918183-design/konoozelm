@@ -40,3 +40,4 @@ next-env.d.ts
 .vscode/
 # automation state
 .automation/
+.dev.vars
