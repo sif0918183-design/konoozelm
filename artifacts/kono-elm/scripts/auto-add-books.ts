@@ -161,7 +161,8 @@ const config = {
   requestTimeoutMs: int(process.env.REQUEST_TIMEOUT_MS, 180000),
   dryRun: flags.has('--dry-run'),
   once: flags.has('--once'),
-  daily: flags.has('--daily')
+  daily: flags.has('--daily'),
+  skipIfRanToday: flags.has('--skip-if-ran-today') || process.env.SKIP_IF_RAN_TODAY === 'true'
 };
 
 let sessionCookie = '';
@@ -211,6 +212,8 @@ interface RemoteSettings {
   booksPerCategory: number;
   maxBooksPerRun: number;
   minBookPages: number;
+  lastRunAt?: string | null;
+  lastRunStatus?: string | null;
 }
 
 async function fetchRemoteSettings(): Promise<RemoteSettings | null> {
@@ -253,6 +256,14 @@ async function applyRemoteSettings(): Promise<boolean> {
 
   if (!settings.enabled) {
     log('Automation is OFF in the admin dashboard; nothing to do');
+    return false;
+  }
+
+  // Scheduled runs repeat through the day so a missed slot can be recovered;
+  // the dashboard's lastRunAt keeps that to one sweep per UTC day.
+  if (config.skipIfRanToday && !config.dryRun && settings.lastRunAt &&
+      settings.lastRunAt.slice(0, 10) === dayKey() && settings.lastRunStatus === 'completed') {
+    log(`A sweep already completed today (${settings.lastRunAt}); skipping this slot`);
     return false;
   }
 
