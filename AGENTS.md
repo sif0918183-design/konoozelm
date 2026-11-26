@@ -136,3 +136,20 @@ ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once
   instead of `main: worker.ts`. Always re-check after deploying:
   `curl -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" .../workers/scripts/konoozelm-huda | grep -c __cron`
   (must be > 0) or call `/__cron/status?token=$CRON_DEBUG_TOKEN`.
+
+## UI preview environment (sandbox)
+
+- `$HOME` and `/tmp` are wiped between sandbox sessions; `/workspace` survives.
+  Keep helper binaries there, e.g. `PATH="/workspace/.tools/bin:$PATH"` with a
+  `pnpm` shim (`exec npx --yes pnpm@9 "$@"`), because `pnpm` is not installed
+  globally and `@opennextjs/cloudflare` shells out to `pnpm build`.
+- Preview build (Arabic + English UI work happens on branch `ui-refresh`):
+  `NEXT_PUBLIC_SUPABASE_URL=... NEXT_PUBLIC_SUPABASE_ANON_KEY=... NODE_ENV=production npx opennextjs-cloudflare build --dangerouslyUseUnsupportedNextVersion`
+  then `npx wrangler deploy --config wrangler.preview.jsonc` (worker
+  `konoozelm-preview`, its own KV) → https://konoozelm-preview.mosabkry.workers.dev.
+- Book grids use `BookCard` with a vertical cover (`aspect-[3/4]`); the compact
+  variant (book page sidebar) must not inherit `h-full`, otherwise it stretches
+  to the `<aside>` height and pushes the buttons out of view.
+- `public/favicon.png`, `icon.png` and `apple-icon.png` were 950 KB each; they
+  were re-encoded at 64/512/180 px. Keep them small — the browser fetches the
+  favicon on every cold visit.

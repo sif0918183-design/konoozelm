@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 import { cn } from '@/lib/utils';
 
-export default function LanguageSwitcher({ light = false }: { light?: boolean }) {
+export default function LanguageSwitcher({ light = false, inline = false }: { light?: boolean; inline?: boolean }) {
   const pathname = usePathname();
   const isEnglish = pathname?.startsWith('/en');
 
@@ -30,7 +30,7 @@ export default function LanguageSwitcher({ light = false }: { light?: boolean })
   }, [isEnglish]);
 
   return (
-    <div className={`absolute top-3 ${isEnglish ? 'right-2 md:right-4' : 'left-2 md:left-4'} z-20`}>
+    <div className={inline ? 'shrink-0' : `absolute top-3 ${isEnglish ? 'right-2 md:right-4' : 'left-2 md:left-4'} z-20`}>
       <Link
         href={togglePath}
         onClick={handleLanguageSwitch}

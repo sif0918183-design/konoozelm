@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Search, BookOpen, Download, Loader2, AlertCircle, ArrowLeft, Globe } from 'lucide-react';
 import { searchBooks, type Book } from '@/lib/archive-api';
 import BookCard from '@/components/BookCard';
@@ -8,7 +8,7 @@ import SearchSkeleton from '@/components/SearchSkeleton';
 import RecentBooks from '@/components/RecentBooks';
 import { translations } from '@/lib/translations';
 import Link from 'next/link';
-import LanguageSwitcher from '@/components/LanguageSwitcher';
+import SiteHeader from '@/components/SiteHeader';
 import Logo from '@/components/Logo';
 import Footer from '@/components/Footer';
 import AdverticaAd from '@/components/AdverticaAd';
@@ -94,6 +94,19 @@ export default function EnglishHomePage({ initialCategories = [], initialFeature
     }
   }, [t.error_search]);
 
+  // The header search posts to `/?q=...`, so a term arriving in the URL starts
+  // the same search the in-page box would have run.
+  const appliedUrlQuery = useRef(false);
+  useEffect(() => {
+    if (appliedUrlQuery.current) return;
+    appliedUrlQuery.current = true;
+    const term = new URLSearchParams(window.location.search).get('q');
+    if (term && term.trim()) {
+      setQuery(term);
+      handleSearch(term);
+    }
+  }, [handleSearch]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     handleSearch(query);
@@ -137,17 +150,17 @@ export default function EnglishHomePage({ initialCategories = [], initialFeature
 
   return (
     <div className="min-h-screen bg-transparent font-tajawal" dir="ltr">
+      <SiteHeader lang="en" categories={initialCategories as any} />
+
       {/* Header */}
-      <header className="bg-primary-900 text-white pt-2 pb-20 md:pb-24 px-4 relative overflow-hidden">
+      <header className="relative overflow-hidden bg-primary-900 px-4 pb-14 pt-2 text-white md:pb-20">
         <div className="absolute inset-0 opacity-10 pointer-events-none">
           <div className="absolute top-0 left-0 w-64 h-64 border-4 border-white/20 rounded-full -translate-x-1/2 -translate-y-1/2" />
           <div className="absolute bottom-0 right-0 w-96 h-96 border-4 border-white/20 rounded-full translate-x-1/3 translate-y-1/3" />
         </div>
 
-        <LanguageSwitcher light />
-
         <div className="max-w-4xl mx-auto text-center relative z-10 mt-8 md:mt-4 flex flex-col items-center">
-          <Logo lang="en" className="mb-8" />
+          <Logo lang="en" className="mb-6" />
 
           <div className="flex flex-col gap-3 mb-10">
             <div className="inline-flex items-center justify-center gap-2 text-[10px] md:text-xs text-gold-200/80 bg-white/5 py-1.5 px-4 rounded-full self-center border border-white/10 backdrop-blur-sm">
@@ -184,7 +197,7 @@ export default function EnglishHomePage({ initialCategories = [], initialFeature
               <button
                 type="submit"
                 disabled={isLoading || !query.trim()}
-                className="absolute right-2 top-1/2 -translate-y-1/2 bg-primary-900 text-gold-200 hover:text-white px-4 md:px-8 py-3 rounded-xl font-bold hover:bg-primary-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg active:scale-95"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xl bg-gold-500 px-4 py-3 font-bold text-primary-950 shadow-lg transition-all hover:bg-gold-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 md:px-8"
               >
                 {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : t.search_button}
               </button>
@@ -209,7 +222,7 @@ export default function EnglishHomePage({ initialCategories = [], initialFeature
             <h2 className="text-2xl font-bold text-primary-900 mb-8 border-l-4 border-gold-500 pl-4">
               Featured Books
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:grid-cols-5">
               {initialFeaturedBooks.map((book) => {
                 const deterministicSlug = book.new_slug || getShortSlug(book.title, book.archiveId, 'en');
                 return (
@@ -341,7 +354,7 @@ export default function EnglishHomePage({ initialCategories = [], initialFeature
 
         {/* Books Grid */}
         {books.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:grid-cols-5">
             {books.map((book) => (
               <BookCard key={book.identifier} lang="en" book={book} />
             ))}

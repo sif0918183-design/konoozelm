@@ -8,8 +8,8 @@ import { languageAlternates } from '@/lib/alternates';
 import SearchStateCleaner from '@/components/SearchStateCleaner';
 import BookCard from '@/components/BookCard';
 import { translations } from '@/lib/translations';
-import LanguageSwitcher from '@/components/LanguageSwitcher';
-import Logo from '@/components/Logo';
+import SiteHeader from '@/components/SiteHeader';
+import ExpandableText from '@/components/ExpandableText';
 import { getSiteUrl } from '@/lib/utils';
 import { getShortSlug } from '@/lib/slug-utils';
 import Footer from '@/components/Footer';
@@ -62,42 +62,37 @@ export default async function CategoryPage({ params }: Props) {
 
   // Fetch up to 500 books to ensure all books in category are displayed
   const books = await getBooksByCategory(category.slug, category.title, 500, lang);
+  const headerCategories = await getCategories(lang).catch(() => []);
 
   return (
     <div className="min-h-screen bg-transparent font-tajawal" dir="rtl">
       <SearchStateCleaner />
-      <header className="bg-primary-900 text-white pt-2 pb-20 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 opacity-10 pointer-events-none">
-          <div className="absolute top-0 left-0 w-64 h-64 border-4 border-white/20 rounded-full -translate-x-1/2 -translate-y-1/2" />
-          <div className="absolute bottom-0 right-0 w-96 h-96 border-4 border-white/20 rounded-full translate-x-1/3 translate-y-1/3" />
+      <SiteHeader lang="ar" categories={headerCategories} />
+
+      <header className="relative overflow-hidden bg-primary-900 px-4 pb-10 pt-6 text-white">
+        <div className="pointer-events-none absolute inset-0 opacity-10">
+          <div className="absolute -left-32 -top-32 h-72 w-72 rounded-full border-4 border-white/20" />
+          <div className="absolute -bottom-40 -right-24 h-96 w-96 rounded-full border-4 border-white/20" />
         </div>
 
-        <LanguageSwitcher light />
+        <div className="relative z-10 mx-auto max-w-5xl">
+          <nav className="mb-5 flex items-center gap-2 text-xs text-primary-100/70 md:text-sm" aria-label="Breadcrumb">
+            <Link href="/" className="transition-colors hover:text-gold-200">{t.home}</Link>
+            <ChevronRight className="h-3.5 w-3.5" />
+            <span className="truncate font-medium text-gold-200">{category.title}</span>
+          </nav>
 
-        <div className="max-w-4xl mx-auto text-center relative z-10 mt-8 md:mt-4 flex flex-col items-center">
-          <Link href="/" className="w-full mb-8 hover:opacity-90 transition-opacity">
-            <Logo lang="ar" />
-          </Link>
-
-          <div className="w-24 h-1 bg-gold-500/50 mx-auto mb-8 rounded-full" />
-
-          <h1 className="text-4xl md:text-5xl font-amiri font-bold mb-6 text-white drop-shadow-sm">
-            {category.title}
-          </h1>
-          <p className="text-lg text-primary-100/90 leading-relaxed max-w-2xl mx-auto font-medium">
-            {category.description}
-          </p>
+          <div className="flex flex-col items-start gap-3 md:items-center md:text-center">
+            <h1 className="font-amiri text-3xl font-bold leading-tight text-white md:text-5xl">
+              {category.title}
+            </h1>
+            <div className="h-px w-16 bg-gold-500/60" />
+            <ExpandableText text={category.description} lang="ar" className="w-full md:text-center" />
+          </div>
         </div>
       </header>
 
-      {/* Breadcrumbs */}
-      <nav className="max-w-7xl mx-auto px-4 py-4 flex items-center gap-2 text-sm text-gray-500">
-        <Link href="/" className="hover:text-primary-900 transition-colors">{t.home}</Link>
-        <ChevronRight className="w-4 h-4" />
-        <span className="text-gray-900 font-medium">{category.title}</span>
-      </nav>
-
-      <main className="max-w-7xl mx-auto px-4 py-12 -mt-8">
+      <main className="mx-auto max-w-7xl px-4 py-8">
         {/* Top Ad Placement - 3 Ads Row for Desktop */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
           <AdverticaAd className="my-0" />
@@ -105,12 +100,19 @@ export default async function CategoryPage({ params }: Props) {
           <AdverticaAd className="my-0 hidden md:flex" />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <h2 className="font-amiri text-lg font-bold text-primary-900 md:text-xl">كتب القسم</h2>
+          <span className="rounded-full bg-primary-900/5 px-3 py-1 text-xs font-bold text-primary-800">
+            {books.length} كتاب
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:grid-cols-5">
           {books.map((book, index) => {
             const deterministicSlug = book.new_slug || getShortSlug(book.title, book.archiveId, lang);
             return (
               <Fragment key={book.archiveId}>
-                <div>
+                <div className="h-full">
                   <BookCard
                     book={{
                       identifier: book.archiveId,

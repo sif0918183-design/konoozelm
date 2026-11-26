@@ -3,18 +3,18 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { BookOpen, User, Tag, ChevronLeft, Book as BookIcon, Sparkles, Globe, HelpCircle } from 'lucide-react';
-import { getBookByArchiveId, getBooksByCategory, getBooksByAuthor, getBookBySlug, getBookBySuffix, getRecentBooks, saveSeoBook, saveCategory } from '@/lib/seo-data';
+import { getCategories, getBookByArchiveId, getBooksByCategory, getBooksByAuthor, getBookBySlug, getBookBySuffix, getRecentBooks, saveSeoBook, saveCategory } from '@/lib/seo-data';
 import { getBookDetails, getBookFiles } from '@/lib/archive-api';
 import BookCard from '@/components/BookCard';
 
 export const revalidate = 86400; // a stored book does not change
 import { generateEnglishSlug, getSiteUrl, isAuthorUnknown } from '@/lib/utils';
 import { getShortSlug, isNewDeterministicSlug, extractSuffix } from '@/lib/slug-utils';
+import { cleanBookTitle } from '@/lib/book-title';
 import { languageAlternates } from '@/lib/alternates';
 import { translations } from '@/lib/translations';
-import LanguageSwitcher from '@/components/LanguageSwitcher';
+import SiteHeader from '@/components/SiteHeader';
 import { generateBookDescription } from '@/lib/groq';
-import Logo from '@/components/Logo';
 import BookSchema from '@/components/BookSchema';
 import Footer from '@/components/Footer';
 import AdverticaAd from '@/components/AdverticaAd';
@@ -199,11 +199,12 @@ export default async function EnglishBookPage({ params }: Props) {
 
   if (!archiveBook && !seoBook) notFound();
 
-  const displayTitle = seoBook?.title || archiveBook?.title || 'Untitled';
+  const rawTitle = seoBook?.title || archiveBook?.title || 'Untitled';
+  const displayTitle = cleanBookTitle(rawTitle) || rawTitle;
   const finalArchiveId = (seoBook?.archiveId || archiveBook?.identifier || archiveId) as string;
 
   // Final redirect check for legacy slugs
-  const idealSlug = getShortSlug(displayTitle, finalArchiveId, lang);
+  const idealSlug = getShortSlug(rawTitle, finalArchiveId, lang);
   if (decodedSlug !== idealSlug && (decodedSlug.includes('--') || !isNewDeterministicSlug(decodedSlug))) {
      permanentRedirect(`/en/book/${encodeURIComponent(idealSlug)}`);
   }
@@ -233,6 +234,7 @@ export default async function EnglishBookPage({ params }: Props) {
     .then(books => books.filter(b => b.archiveId !== finalArchiveId));
 
   const bookFiles = await getBookFiles(finalArchiveId);
+  const headerCategories = await getCategories(lang).catch(() => []);
 
   // Generate FAQ items
   const faqItems = [
@@ -276,23 +278,47 @@ export default async function EnglishBookPage({ params }: Props) {
         faq={faqItems}
         lang="en"
       />
-      <header className="bg-primary-900 text-white pt-2 pb-12 px-4 relative overflow-hidden">
-        <LanguageSwitcher light />
-        <div className="max-w-7xl mx-auto flex flex-col items-center mt-8 md:mt-4">
-          <Link href="/en" className="w-full hover:opacity-90 transition-opacity">
-            <Logo lang="en" />
-          </Link>
+      <SiteHeader lang="en" categories={headerCategories} />
+
+      <header className="relative overflow-hidden bg-primary-900 px-4 pb-10 pt-6 text-white">
+        <div className="pointer-events-none absolute inset-0 opacity-10">
+          <div className="absolute -left-32 -top-32 h-72 w-72 rounded-full border-4 border-white/20" />
+          <div className="absolute -bottom-40 -right-24 h-96 w-96 rounded-full border-4 border-white/20" />
+        </div>
+
+        <div className="relative z-10 mx-auto max-w-5xl">
+          <nav className="mb-4 flex flex-wrap items-center gap-2 text-xs text-primary-100/70 md:text-sm" aria-label="Breadcrumb">
+            <Link href="/en" className="transition-colors hover:text-gold-200">{t.home}</Link>
+            <ChevronLeft className="h-3.5 w-3.5" />
+            {displayCategory && (
+              <>
+                <Link href={`/en/${categorySlug}`} className="transition-colors hover:text-gold-200">{displayCategory}</Link>
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </>
+            )}
+            <span className="truncate font-medium text-gold-200" aria-current="page">{displayTitle}</span>
+          </nav>
+
+          <h1 className="font-playfair text-2xl font-bold leading-tight text-white md:text-4xl">
+            {displayTitle}
+          </h1>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs md:text-sm">
+            {hasAuthor && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-gold-100 ring-1 ring-white/10">
+                <User className="h-3.5 w-3.5" />
+                {displayAuthor}
+              </span>
+            )}
+            {displayCategory && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-gold-100 ring-1 ring-white/10">
+                <Tag className="h-3.5 w-3.5" />
+                {displayCategory}
+              </span>
+            )}
+          </div>
         </div>
       </header>
-
-      {/* Breadcrumbs */}
-      <nav className="max-w-7xl mx-auto px-4 py-4 mt-12 md:mt-0 flex items-center gap-2 text-sm text-gray-500" aria-label="Breadcrumb">
-        <Link href="/en" className="hover:text-primary-900 transition-colors">{t.home}</Link>
-        <ChevronLeft className="w-4 h-4" />
-        <Link href={`/en/${categorySlug}`} className="hover:text-primary-900 transition-colors">{displayCategory}</Link>
-        <ChevronLeft className="w-4 h-4" />
-        <span className="text-gray-900 font-medium truncate" aria-current="page">{displayTitle}</span>
-      </nav>
 
       <main className="max-w-7xl mx-auto px-4 py-8">
         <article className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
@@ -316,6 +342,16 @@ export default async function EnglishBookPage({ params }: Props) {
                   </div>
                 )}
               </div>
+
+              {archiveBook && (
+                <BookCard
+                  book={archiveBook}
+                  lang="en"
+                  initialFiles={bookFiles}
+                  initialSeoSlug={seoBook?.slug}
+                  compact
+                />
+              )}
 
               <div className="space-y-4">
                 {hasAuthor && (
@@ -357,22 +393,6 @@ export default async function EnglishBookPage({ params }: Props) {
 
             {/* Description & Actions */}
             <div className="md:col-span-2 space-y-8">
-              <section>
-                <h1 className="text-3xl md:text-4xl font-amiri font-bold text-primary-900 mb-4 leading-tight">
-                  {dynamicSeoTitle || displayTitle}
-                </h1>
-                <div className="mb-8 max-w-md">
-                  {archiveBook && (
-                    <BookCard
-                      book={archiveBook}
-                      lang="en"
-                      initialFiles={bookFiles}
-                      initialSeoSlug={seoBook?.slug}
-                    />
-                  )}
-                </div>
-              </section>
-
               <section className="prose prose-lg max-w-none">
                 <h2 className="text-2xl font-bold text-gray-900 mb-4 border-l-4 border-gold-500 pl-4">{lang === 'en' ? 'About the Book' : 'نبذة عن الكتاب'}</h2>
                 <div className="text-gray-700 leading-relaxed whitespace-pre-wrap">

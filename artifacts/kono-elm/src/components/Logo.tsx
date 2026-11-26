@@ -13,12 +13,13 @@ export default function Logo({ lang = 'ar', showText = true, className = '' }: L
   const t = translations[lang];
 
   return (
-    <div className={`flex flex-col items-center gap-4 md:gap-6 group w-full md:w-auto ${className}`}>
-      <div className="relative w-[calc(100%+2rem)] -mx-4 aspect-[2/1] md:w-[500px] md:h-[250px] lg:w-[750px] lg:h-[375px] md:mx-0 transition-transform duration-300 group-hover:scale-[1.02]">
+    <div className={`flex w-full flex-col items-center gap-4 md:gap-6 group ${className}`}>
+      <div className="relative aspect-[2/1] w-full max-w-[300px] transition-transform duration-300 group-hover:scale-[1.02] sm:max-w-[420px] lg:max-w-[520px]">
         <Image
-          src="/icon-top.png"
+          src="/icon-top.webp"
           alt={t.title}
           fill
+          sizes="(max-width: 640px) 300px, (max-width: 1024px) 420px, 560px"
           className="object-contain"
           priority
         />
