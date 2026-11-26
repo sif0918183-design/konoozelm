@@ -230,10 +230,10 @@ async function fetchRemoteSettings(): Promise<RemoteSettings | null> {
  * The dashboard switch is authoritative: when it is off the run does nothing,
  * and when it is turned off mid-run the next check aborts the sweep.
  */
-async function applyRemoteSettings(): Promise<boolean> {
+async function applyRemoteSettings(): Promise<'ok' | 'disabled' | 'already-ran'> {
   if (process.env.SKIP_DASHBOARD_SWITCH === 'true') {
     log('Dashboard switch check skipped (SKIP_DASHBOARD_SWITCH=true)');
-    return true;
+    return 'ok';
   }
 
   const settings = await fetchRemoteSettings();
@@ -244,19 +244,19 @@ async function applyRemoteSettings(): Promise<boolean> {
       'Cannot read the dashboard switch (the admin API is missing or unreachable); refusing to run. ' +
       'Deploy the current build, or set SKIP_DASHBOARD_SWITCH=true for a deliberate manual run.'
     );
-    return false;
+    return 'disabled';
   }
 
   if (!settings.configured) {
     log('Dashboard switch table is missing (run scripts/automation_settings.sql); using env defaults');
-    return true;
+    return 'ok';
   }
 
   dashboardControls = true;
 
   if (!settings.enabled) {
     log('Automation is OFF in the admin dashboard; nothing to do');
-    return false;
+    return 'disabled';
   }
 
   // Scheduled runs repeat through the day so a missed slot can be recovered;
@@ -264,7 +264,7 @@ async function applyRemoteSettings(): Promise<boolean> {
   if (config.skipIfRanToday && !config.dryRun && settings.lastRunAt &&
       settings.lastRunAt.slice(0, 10) === dayKey() && settings.lastRunStatus === 'completed') {
     log(`A sweep already completed today (${settings.lastRunAt}); skipping this slot`);
-    return false;
+    return 'already-ran';
   }
 
   if (!config.booksPerSectionFromEnv) {
@@ -279,7 +279,7 @@ async function applyRemoteSettings(): Promise<boolean> {
     process.env.MIN_BOOK_PAGES = String(settings.minBookPages);
   }
 
-  return true;
+  return 'ok';
 }
 
 async function refreshEnabledFlag(): Promise<void> {
@@ -1168,8 +1168,11 @@ async function main(): Promise<void> {
   await login();
 
   const startSweep = async (): Promise<boolean> => {
-    if (await applyRemoteSettings()) return true;
-    await postRunReport('disabled');
+    const state = await applyRemoteSettings();
+    if (state === 'ok') return true;
+    // Only the "switch is off" case is a run worth recording; skipping a slot
+    // after a completed sweep must leave lastRunStatus alone.
+    if (state === 'disabled') await postRunReport('disabled');
     return false;
   };
 
