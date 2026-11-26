@@ -7,7 +7,7 @@
     "nodejs_compat"
   ],
   "triggers": {
-    "crons": ["*/10 * * * *"]
+    "crons": ["*/30 * * * *"]
   },
   "assets": {
     "directory": ".open-next/assets",
@@ -20,6 +20,7 @@
     }
   ],
   "vars": {
-    "NEXT_PUBLIC_SUPABASE_URL": "https://ngguypbttfbgragcldxo.supabase.co"
+    "NEXT_PUBLIC_SUPABASE_URL": "https://ngguypbttfbgragcldxo.supabase.co",
+    "AUTOMATION_BASE_URL": "https://konoozelm-huda.mosabkry.workers.dev"
   }
 }
