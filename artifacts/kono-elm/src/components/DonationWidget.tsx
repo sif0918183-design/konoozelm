@@ -10,12 +10,22 @@ interface DonationWidgetProps {
   lang?: Language;
 }
 
-export default function DonationWidget({ lang = 'ar' }: DonationWidgetProps) {
+export default function DonationWidget({ lang: layoutLang = 'ar' }: DonationWidgetProps) {
   const pathname = usePathname();
-  const t = translations[lang];
+  // /reader?lang=en lives under the Arabic layout, so the path alone is not
+  // enough to pick the language: the reader passes it in the query string.
+  const [queryLang, setQueryLang] = useState<string | null | undefined>(undefined);
   const [isOpen, setIsOpen] = useState(false);
   const [settings, setSettings] = useState<DonationSettings | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    setQueryLang(new URLSearchParams(window.location.search).get('lang'));
+  }, [pathname]);
+
+  const isEnglishPath = Boolean(pathname?.startsWith('/en'));
+  const lang: Language = queryLang === 'en' || isEnglishPath ? 'en' : 'ar';
+  const t = translations[lang];
 
   useEffect(() => {
     fetch('/api/donations/settings')
@@ -31,10 +41,14 @@ export default function DonationWidget({ lang = 'ar' }: DonationWidgetProps) {
       });
   }, []);
 
-  // Prevent rendering Arabic widget on English pages and vice-versa
-  const isEnglishPage = pathname?.startsWith('/en');
-  if (lang === 'ar' && isEnglishPage) return null;
-  if (lang === 'en' && !isEnglishPage) return null;
+  // undefined means the query string has not been read yet: render nothing for
+  // that frame rather than showing the layout's language and flipping after.
+  if (queryLang === undefined) return null;
+
+  // Both layouts mount a widget (the English one nests inside the root layout),
+  // so only the instance whose language matches the page may render. A page that
+  // states its own language in the query string (the reader) overrides that.
+  if (!queryLang && layoutLang !== lang) return null;
 
   if (!isLoading && settings && (!settings.enabled || !settings.show_button)) {
     return null;

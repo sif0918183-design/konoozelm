@@ -247,6 +247,11 @@ export interface TranslationKeys {
   preparing_book: string;
   preparation_progress: string;
   of_label: string;
+  support_ad_badge: string;
+  support_ad_title: string;
+  support_ad_body: string;
+  support_ad_cta: string;
+  support_ad_note: string;
   history_title: string;
   history_desc: string;
   history_search: string;
@@ -516,6 +521,11 @@ export const translations: Record<Language, TranslationKeys> = {
     preparing_book: 'جارٍ تحضير الكتاب للتحميل',
     preparation_progress: 'نسبة التحضير',
     of_label: 'من',
+    support_ad_badge: 'نداء من القلب',
+    support_ad_title: 'هذه المكتبة تعمل بدعمكم',
+    support_ad_body: 'خوادم وتخزين وفهرسة لمئات آلاف الكتب، بتكلفة شهرية ثابتة. تبرعك الصغير يُبقي المكتبة مجانية ومفتوحة للجميع.',
+    support_ad_cta: 'ادعم المكتبة الآن',
+    support_ad_note: 'كل مساهمة تُبقي المعرفة متاحة',
     history_title: 'قائمة القراءة',
     history_desc: 'هنا تجد جميع الكتب التي بدأت قراءتها، مع حفظ تلقائي لآخر صفحة توقفت عندها.',
     history_search: 'ابحث في قائمتك...',
@@ -783,6 +793,11 @@ export const translations: Record<Language, TranslationKeys> = {
     preparing_book: 'Preparing book for download',
     preparation_progress: 'Preparation Progress',
     of_label: 'of',
+    support_ad_badge: 'A call from the heart',
+    support_ad_title: 'This library runs on your support',
+    support_ad_body: 'Servers, storage and indexing for hundreds of thousands of books come with a monthly bill. A small donation keeps the library free and open to everyone.',
+    support_ad_cta: 'Support the library now',
+    support_ad_note: 'Every contribution keeps knowledge open',
     history_title: 'Reading History',
     history_desc: 'Here you can find all the books you have started reading, with auto-save for the last page you stopped at.',
     history_search: 'Search your list...',

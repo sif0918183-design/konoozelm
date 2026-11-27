@@ -1,11 +1,13 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { X, Download, Info } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { X, Download, Info, Heart, Sparkles, ArrowLeft, ArrowRight } from 'lucide-react';
 import { cn, optimizeArchiveUrl, formatBytes } from '@/lib/utils';
 import { translations } from '@/lib/translations';
 import { usePathname } from 'next/navigation';
 import AdverticaAd from '@/components/AdverticaAd';
+import DonationModal from '@/components/DonationModal';
 
 interface DownloadModalProps {
   isOpen: boolean;
@@ -31,7 +33,28 @@ export default function DownloadModal({
 
   const [progress, setProgress] = useState(0);
   const [isComplete, setIsComplete] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [donationOpen, setDonationOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // The card that opens this modal animates a translate on hover, and a
+  // transformed ancestor turns position:fixed into a box inside the card, so
+  // the overlay is rendered into <body> instead of in place.
+  useEffect(() => setMounted(true), []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setProgress(0);
+      setIsComplete(false);
+      setDonationOpen(false);
+      return;
+    }
+
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -106,9 +129,9 @@ export default function DownloadModal({
     }
   }, [isComplete, isOpen, handleStartDownload]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !mounted) return null;
 
-  return (
+  return createPortal(
     <div
       ref={containerRef}
       className="fixed inset-0 z-[100] bg-[#fcfcf8] overflow-y-auto animate-in fade-in duration-300"
@@ -190,6 +213,62 @@ export default function DownloadModal({
             </div>
           </div>
 
+          {/* Donation Appeal */}
+          <button
+            type="button"
+            onClick={() => setDonationOpen(true)}
+            aria-label={t.support_ad_cta}
+            className="group relative block w-full overflow-hidden rounded-3xl p-[2px] text-start transition-transform duration-300 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-4 focus-visible:ring-gold-400/40"
+          >
+            <span className="absolute inset-0 animate-[donation-sheen_6s_linear_infinite] bg-[linear-gradient(110deg,#7c2d12,#b45309,#fbbf24,#b45309,#7c2d12)] bg-[length:300%_100%]" />
+            <span className="absolute inset-[2px] rounded-[22px] bg-gradient-to-br from-primary-950 via-primary-900 to-primary-950" />
+
+            <span className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_85%_-20%,rgba(251,191,36,0.18),transparent_55%)]" />
+            <span className="pointer-events-none absolute top-4 end-1/4 text-gold-200/20 animate-[donation-float_8s_ease-in-out_infinite]">
+              <Sparkles className="h-5 w-5" />
+            </span>
+            <span className="pointer-events-none absolute bottom-4 start-1/4 text-gold-300/20 animate-[donation-float_9s_ease-in-out_infinite_1.5s]">
+              <Sparkles className="h-7 w-7" />
+            </span>
+
+            <span className="relative z-10 flex flex-col gap-5 p-5 sm:p-6 md:flex-row md:items-center md:justify-between md:gap-8">
+              <span className="flex flex-1 items-start gap-4">
+                <span className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gold-500/15 ring-1 ring-gold-400/40">
+                  <span className="absolute inset-0 animate-ping rounded-2xl bg-gold-500/20" />
+                  <Heart className="relative h-6 w-6 fill-gold-400 text-gold-400" />
+                </span>
+
+                <span className="block min-w-0">
+                  <span className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-gold-400/30 bg-gold-500/10 px-2.5 py-0.5 text-[11px] font-bold text-gold-200">
+                    <Sparkles className="h-3 w-3" />
+                    {t.support_ad_badge}
+                  </span>
+                  <span className="block text-base font-black leading-snug text-white sm:text-lg">
+                    {t.support_ad_title}
+                  </span>
+                  <span className="mt-1 block max-w-2xl text-xs leading-relaxed text-primary-100/85 sm:text-sm">
+                    {t.support_ad_body}
+                  </span>
+                </span>
+              </span>
+
+              <span className="flex shrink-0 flex-col items-center gap-2 md:items-end">
+                <span className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-gold-500 to-amber-400 px-6 py-3 text-sm font-black text-primary-950 shadow-lg shadow-gold-900/30 transition-all duration-300 group-hover:from-gold-400 group-hover:to-amber-300 group-hover:shadow-gold-700/40">
+                  <Heart className="h-4 w-4 fill-primary-950" />
+                  {t.support_ad_cta}
+                  {isEnglish ? (
+                    <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
+                  ) : (
+                    <ArrowLeft className="h-4 w-4 transition-transform duration-300 group-hover:-translate-x-1" />
+                  )}
+                </span>
+                <span className="max-w-[15rem] text-center text-[11px] font-medium leading-snug text-gold-200/70 md:text-end">
+                  {t.support_ad_note}
+                </span>
+              </span>
+            </span>
+          </button>
+
           {/* 6 Advertisements Grid Section (Placed Above Educational Notice on Mobile & Desktop) */}
           <div className="space-y-3">
             <div className="flex items-center justify-between px-2">
@@ -264,7 +343,22 @@ export default function DownloadModal({
           from { background-position: 1rem 0; }
           to { background-position: 0 0; }
         }
+        @keyframes donation-sheen {
+          from { background-position: 0% 50%; }
+          to { background-position: 300% 50%; }
+        }
+        @keyframes donation-float {
+          0%, 100% { transform: translateY(0) rotate(0deg); }
+          50% { transform: translateY(-10px) rotate(6deg); }
+        }
       `}</style>
-    </div>
+
+      <DonationModal
+        isOpen={donationOpen}
+        onClose={() => setDonationOpen(false)}
+        lang={lang}
+      />
+    </div>,
+    document.body
   );
 }
