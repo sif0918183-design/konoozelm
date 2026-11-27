@@ -566,5 +566,54 @@ check(
   false
 );
 
+
+if (failures > 0) process.exit(1);
+
+// --- Strict completeness: the volumes the 2026-11-27 sweep let through -----
+process.env.BOOK_COMPLETENESS = 'strict';
+check('strict mode is picked up from the environment', completenessMode() === 'strict', true);
+
+check(
+  'strict rejects "مفاتيح الغيب جـ 07"',
+  isCompleteCopy({ title: 'مفاتيح الغيب،التفسير الكبير جـ 07 كتاب صيغة بي دي اف اقرا اونلاين 2583', imagecount: 400 }).code,
+  'looks-like-part'
+);
+check(
+  'strict rejects a trailing Arabic-Indic volume number',
+  isCompleteCopy({ title: 'الحاوي الكبير (٩)', imagecount: 400 }).code,
+  'looks-like-part'
+);
+check(
+  'strict rejects an underscore-separated juz\'',
+  isCompleteCopy({ title: 'الجزء_الاول_الثالث_من_كتاب_الجامع_لمفردات_الادوية_والاغذية', imagecount: 400 }).code,
+  'looks-like-part'
+);
+check(
+  'strict still keeps a complete multi-volume set',
+  isCompleteCopy({ title: 'الجامع لمفردات الأدوية والأغذية - المجموعة الكاملة', imagecount: 1200 }).complete,
+  true
+);
+check(
+  'strict keeps an ordinary title with a date in brackets',
+  isCompleteCopy({ title: 'تاريخ بغداد (١٩٩٨)', imagecount: 600 }).complete,
+  true
+);
+delete process.env.BOOK_COMPLETENESS;
+
+// --- Arabic edition rejects a declared foreign translation ----------------
+check(
+  'Arabic edition rejects a Korean translation',
+  evaluateLanguage(
+    { title: 'الإسلام ومكتشفات العلم الحديث - باللغة الكورية ()', language: 'Arabic' },
+    'ar'
+  ).ok,
+  false
+);
+check(
+  'Arabic edition still accepts an Arabic title with an English subtitle',
+  evaluateLanguage({ title: 'The Noble Quran: القرآن الكريم', language: 'Arabic' }, 'ar').ok,
+  true
+);
+
 console.log(`\n${checks - failures}/${checks} checks passed`);
 if (failures > 0) process.exit(1);

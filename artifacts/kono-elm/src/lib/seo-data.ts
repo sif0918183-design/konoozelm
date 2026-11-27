@@ -247,21 +247,33 @@ export async function getTotalBookCount(lang: string = 'ar'): Promise<number> {
 
 export async function getCategoryBookCounts(lang: string = 'ar'): Promise<Record<string, number>> {
   if (!supabase) return {};
-  const { data, error } = await supabase
-    .from('seo_books')
-    .select('category_slug')
-    .eq('lang', lang);
 
-  if (error) {
-    console.error('Supabase error (getCategoryBookCounts):', error);
-    return {};
+  // PostgREST caps a response at 1000 rows, and both editions are past that, so
+  // the counts have to be read page by page or the later sections report zero.
+  const pageSize = 1000;
+  const counts: Record<string, number> = {};
+
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from('seo_books')
+      .select('category_slug')
+      .eq('lang', lang)
+      .order('archive_id', { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (error) {
+      console.error('Supabase error (getCategoryBookCounts):', error);
+      return {};
+    }
+
+    (data || []).forEach((book) => {
+      const slug = book.category_slug || 'عام';
+      counts[slug] = (counts[slug] || 0) + 1;
+    });
+
+    if (!data || data.length < pageSize) break;
   }
 
-  const counts: Record<string, number> = {};
-  data.forEach(book => {
-    const slug = book.category_slug || 'عام';
-    counts[slug] = (counts[slug] || 0) + 1;
-  });
   return counts;
 }
 
