@@ -48,6 +48,7 @@ interface DashboardSettings {
   booksPerCategory: number;
   maxBooksPerRun: number;
   minBookPages: number;
+  cursor?: { lang: string; slug: string } | null;
 }
 
 const dashboard: DashboardSettings = {
@@ -68,14 +69,35 @@ let disableAfterSuggestCalls = -1;
 let bulkFailsWithDbError = false;
 let suggestPoolOverride: string[] | null = null;
 let suggestCalls = 0;
+// Section lists and candidate pools for the cursor scenario.
+let categoryOverride: Record<string, any[]> | null = null;
+let poolByCategory: Record<string, string[]> = {};
+// Simulates a deployment whose PATCH accepts the request but drops the cursor.
+let dashboardIgnoresCursor = false;
+const cursorPatches: any[] = [];
+// Read through a helper: TS narrows the literal's `cursor` to null after the
+// scenario assigns null to it.
+const cursorSlug = () => (dashboard.cursor as { slug?: string } | null | undefined)?.slug;
 
 function categoriesFor(lang: string) {
+  if (categoryOverride) return categoryOverride[lang] || [];
   return lang === 'en'
     ? [{ slug: 'quran-translation', title: 'Quran Translation', display_order: 1, created_at: '2024-01-01' }]
     : [{ slug: 'ulum-al-quran', title: 'القرآن الكريم وعلومه', display_order: 1, created_at: '2024-01-01' }];
 }
 
 function suggestFor(lang: string, categorySlug: string) {
+  if (poolByCategory[categorySlug]) {
+    return poolByCategory[categorySlug].map((id) => ({
+      id,
+      title: id,
+      language: lang === 'en' ? 'English' : 'Arabic',
+      isExisting: store.added.some((row) => row.id === id && row.category === categorySlug && row.lang === lang),
+      isExistingElsewhere: false,
+      feedbackStatus: null
+    }));
+  }
+
   const pool = suggestPoolOverride ?? (lang === 'en'
     ? [GREEK_BOOK, ENGLISH_BOOK]
     : [ARABIC_BOOK, ARABIC_BOOK_2]);
@@ -128,6 +150,20 @@ function startServer(): Promise<{ url: string; close: () => Promise<void> }> {
 
     if (url.pathname === '/api/admin/automation' && req.method === 'GET') {
       return send(200, { settings: dashboard });
+    }
+
+    if (url.pathname === '/api/admin/automation' && req.method === 'PATCH') {
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        const parsed = JSON.parse(body || '{}');
+        if ('cursor' in parsed) {
+          cursorPatches.push(parsed.cursor);
+          if (!dashboardIgnoresCursor) dashboard.cursor = parsed.cursor;
+        }
+        send(200, { settings: dashboardIgnoresCursor ? { ...dashboard, cursor: null } : dashboard });
+      });
+      return;
     }
 
     if (url.pathname === '/api/admin/automation' && req.method === 'POST') {
@@ -496,6 +532,66 @@ async function main() {
   check('the manual run added a book', store.added.length > 0, true);
 
   dashboardEndpointMissing = false;
+
+  // --- 9. the sweep resumes at the stored cursor --------------------------
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  store.added.length = 0;
+  store.counts = {};
+  runReports.length = 0;
+  cursorPatches.length = 0;
+  dashboard.enabled = true;
+  dashboard.booksPerCategory = 1;
+  dashboard.cursor = null;
+
+  categoryOverride = {
+    ar: [
+      { slug: 'cat-a', title: 'أ', display_order: 1, created_at: '2024-01-01' },
+      { slug: 'cat-b', title: 'ب', display_order: 2, created_at: '2024-01-02' },
+      { slug: 'cat-c', title: 'ج', display_order: 3, created_at: '2024-01-03' }
+    ],
+    en: []
+  };
+  poolByCategory = {
+    'cat-a': [ARABIC_BOOK],
+    'cat-b': [ARABIC_BOOK_2],
+    'cat-c': [ARABIC_BOOK_3]
+  };
+
+  const oneBookPerRun = { ...env, BOOKS_PER_CATEGORY: '1', MAX_BOOKS_PER_RUN: '1' };
+  const legOne = await runScript(cwd, ['--once', '--lang=ar'], oneBookPerRun);
+  if (process.env.DEBUG_HARNESS) console.log(legOne.output);
+  check('the first leg stops at the budget', /MAX_BOOKS_PER_RUN/.test(legOne.output), true);
+  check('the first leg fills its section', store.added.filter((row) => row.category === 'cat-a').length, 1);
+  check('the cursor moves to the next section', cursorSlug(), 'cat-b');
+  check('the cursor is written through the API', cursorPatches.length > 0, true);
+
+  // A new day: the per-day state file is gone, only the dashboard cursor is left.
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  const legTwo = await runScript(cwd, ['--once', '--lang=ar'], oneBookPerRun);
+  if (process.env.DEBUG_HARNESS) console.log(legTwo.output);
+  check('the second leg resumes at the stored section', /Resuming at ar:cat-b/.test(legTwo.output), true);
+  check('the resumed section receives its book', store.added.filter((row) => row.category === 'cat-b').length, 1);
+  check('the finished section is not filled twice', store.added.filter((row) => row.category === 'cat-a').length, 1);
+  check('the cursor advances again', cursorSlug(), 'cat-c');
+
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  const legThree = await runScript(cwd, ['--once', '--lang=ar'], oneBookPerRun);
+  if (process.env.DEBUG_HARNESS) console.log(legThree.output);
+  check('the last section is reached', store.added.filter((row) => row.category === 'cat-c').length, 1);
+  check('the cursor wraps back to the first section', cursorSlug(), 'cat-a');
+
+  // --- 10. a server that drops the cursor is reported ---------------------
+  fs.rmSync(path.join(cwd, '.automation'), { recursive: true, force: true });
+  dashboard.cursor = null;
+  dashboardIgnoresCursor = true;
+
+  const legacy = await runScript(cwd, ['--once', '--lang=ar'], { ...env, BOOKS_PER_CATEGORY: '1' });
+  check('a deployment that drops the cursor is called out', /ignored the sweep cursor/.test(legacy.output), true);
+
+  dashboardIgnoresCursor = false;
+  categoryOverride = null;
+  poolByCategory = {};
+  dashboard.booksPerCategory = 2;
 
   await server.close();
   fs.rmSync(cwd, { recursive: true, force: true });
