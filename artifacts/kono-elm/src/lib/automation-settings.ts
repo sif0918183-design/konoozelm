@@ -8,6 +8,12 @@ import { supabaseAdmin } from './supabase';
  * without a deploy and without a database connection in the runner.
  */
 
+/** Where the next sweep should start; lets a multi-day sweep advance instead of restarting. */
+export interface AutomationCursor {
+  lang: string;
+  slug: string;
+}
+
 export interface AutomationSettings {
   /** false when the table has not been created yet (scripts/automation_settings.sql). */
   configured: boolean;
@@ -18,6 +24,8 @@ export interface AutomationSettings {
   lastRunAt: string | null;
   lastRunStatus: string | null;
   lastRunSummary: Record<string, unknown> | null;
+  /** Stored inside last_run_summary so no schema change is needed. */
+  cursor: AutomationCursor | null;
   updatedAt: string | null;
 }
 
@@ -30,6 +38,7 @@ export const DEFAULT_AUTOMATION_SETTINGS: AutomationSettings = {
   lastRunAt: null,
   lastRunStatus: null,
   lastRunSummary: null,
+  cursor: null,
   updatedAt: null
 };
 
@@ -60,6 +69,13 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return Math.min(max, Math.max(min, Math.trunc(parsed)));
 }
 
+function parseCursor(raw: unknown): AutomationCursor | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { lang, slug } = raw as Record<string, unknown>;
+  if (typeof lang !== 'string' || typeof slug !== 'string') return null;
+  return { lang, slug };
+}
+
 function fromRow(row: any): AutomationSettings {
   return {
     configured: true,
@@ -70,6 +86,7 @@ function fromRow(row: any): AutomationSettings {
     lastRunAt: row?.last_run_at || null,
     lastRunStatus: row?.last_run_status || null,
     lastRunSummary: (row?.last_run_summary as Record<string, unknown>) || null,
+    cursor: parseCursor((row?.last_run_summary as Record<string, unknown>)?.cursor),
     updatedAt: row?.updated_at || null
   };
 }
@@ -149,6 +166,29 @@ export async function updateAutomationSettings(
   return fromRow(data);
 }
 
+/**
+ * Moves the sweep cursor without touching the run report fields, so the next
+ * run resumes at this section even when today's sweep ends early.
+ */
+export async function updateAutomationCursor(cursor: AutomationCursor | null): Promise<AutomationSettings> {
+  const db = await requireAdminClient();
+  const current = await getAutomationSettings();
+
+  const summary = { ...(current.lastRunSummary || {}) };
+  if (cursor) summary.cursor = cursor;
+  else delete summary.cursor;
+
+  const { data, error } = await db
+    .from('automation_settings')
+    .update({ last_run_summary: summary, updated_at: new Date().toISOString() })
+    .eq('id', 1)
+    .select('*')
+    .single();
+
+  if (error) throw new Error(error.message);
+  return fromRow(data);
+}
+
 export interface AutomationRunReport {
   status: 'completed' | 'stopped' | 'failed' | 'disabled';
   day?: string;
@@ -166,12 +206,16 @@ export async function recordAutomationRun(report: AutomationRunReport): Promise<
 
   const current = await getAutomationSettings();
 
+  // The report replaces the whole summary column, so the cursor has to ride
+  // along or the next sweep would restart from the first section.
+  const summary = { ...report, cursor: current.cursor };
+
   const { data, error } = await db
     .from('automation_settings')
     .update({
       last_run_at: new Date().toISOString(),
       last_run_status: report.status,
-      last_run_summary: report
+      last_run_summary: summary
     })
     .eq('id', 1)
     .select('*')

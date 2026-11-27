@@ -76,13 +76,22 @@ ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once --dry-run
 ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once
 ```
 
-- Key env: `BASE_URL`, `BOOKS_PER_CATEGORY` (default 1), `MAX_BOOKS_PER_RUN`
-  (0 = unlimited), `BATCH_SIZE`, `MAX_SEARCH_PAGES`,
+- Key env: `BASE_URL`, `BOOKS_PER_CATEGORY` (default 1; the workflow pins 3),
+  `MAX_BOOKS_PER_RUN` (0 = unlimited; the workflow pins 60), `BOOK_COMPLETENESS`
+  (`strict` in the workflow: rejects juz'/volume titles), `MIN_BOOK_PAGES`
+  (20 in the workflow), `BATCH_SIZE`, `MAX_SEARCH_PAGES`,
   `EXHAUST_AFTER_EMPTY_SCANS`, `RUN_AT_UTC`, `ALLOW_CROSS_LANGUAGE_DUPLICATES`,
-  `ALLOW_SECTION_MOVE`, `ALLOW_FALLBACK_CONTENT`.
+  `ALLOW_SECTION_MOVE`, `ALLOW_FALLBACK_CONTENT`. An env value wins over the
+  dashboard field of the same name.
 - Runtime files (git-ignored, in `.automation/`): `state.json`,
   `logs/<day>.log`, `reports/<day>.md`, and the `STOP` kill switch.
-- State is per UTC day; a completed day starts again when the day changes.
+- Per-day `state.json` tracks the sections finished today. Cross-day progress
+  lives in the dashboard row (`automation_settings.last_run_summary.cursor`,
+  read/written through `PATCH /api/admin/automation`): the sweep starts at that
+  section, advances after every section and wraps to the first one, so a sweep
+  that a cap or the job timeout cuts short continues instead of restarting.
+  The cursor needs a deployment that ships `updateAutomationCursor`; an older
+  build drops the field and the script logs one warning.
 - The admin dashboard switch wins: the script reads
   `GET /api/admin/automation` after login and does nothing while it is off, and
   re-reads it every `AUTOMATION_CHECK_INTERVAL_MS` (15s) so turning it off stops

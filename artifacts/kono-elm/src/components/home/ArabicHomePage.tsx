@@ -185,12 +185,7 @@ export default function Home({ initialCategories = [], initialFeaturedBooks = []
                 {t.search_header_title}
               </h2>
               <p className="text-xs md:text-sm text-gold-100/90 font-medium leading-relaxed">
-                {t.search_header_subtitle.split('500,000').map((part, i, arr) => (
-                  <span key={i}>
-                    {part}
-                    {i < arr.length - 1 && <span className="text-gold-500 font-bold">500,000</span>}
-                  </span>
-                ))}
+                {t.search_header_subtitle}
               </p>
             </div>
             <div className="relative">

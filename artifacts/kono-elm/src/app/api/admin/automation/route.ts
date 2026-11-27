@@ -3,7 +3,9 @@ import { checkAuth } from '@/lib/admin-auth';
 import {
   getAutomationSettings,
   recordAutomationRun,
+  updateAutomationCursor,
   updateAutomationSettings,
+  type AutomationCursor,
   type AutomationRunReport
 } from '@/lib/automation-settings';
 
@@ -42,7 +44,26 @@ export async function PATCH(request: NextRequest) {
     }
   }
 
+  let cursor: AutomationCursor | null | undefined;
+  if (body.cursor !== undefined) {
+    if (body.cursor === null) {
+      cursor = null;
+    } else if (
+      body.cursor && typeof body.cursor.lang === 'string' && typeof body.cursor.slug === 'string' &&
+      body.cursor.lang.length <= 8 && body.cursor.slug.length <= 200
+    ) {
+      cursor = { lang: body.cursor.lang, slug: body.cursor.slug };
+    } else {
+      return NextResponse.json({ error: 'cursor must be null or { lang, slug }' }, { status: 400 });
+    }
+  }
+
   try {
+    if (cursor !== undefined && body.enabled === undefined && body.booksPerCategory === undefined &&
+        body.maxBooksPerRun === undefined && body.minBookPages === undefined) {
+      return NextResponse.json({ settings: await updateAutomationCursor(cursor) });
+    }
+
     const settings = await updateAutomationSettings(
       {
         enabled: body.enabled,
@@ -52,7 +73,8 @@ export async function PATCH(request: NextRequest) {
       },
       'admin-dashboard'
     );
-    return NextResponse.json({ settings });
+    if (cursor !== undefined) await updateAutomationCursor(cursor);
+    return NextResponse.json({ settings: await getAutomationSettings() });
   } catch (error: any) {
     const needsMigration = /automation_settings table is missing/i.test(String(error?.message || ''));
     return NextResponse.json(

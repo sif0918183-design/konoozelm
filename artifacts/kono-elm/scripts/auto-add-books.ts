@@ -167,6 +167,9 @@ const config = {
 
 let sessionCookie = '';
 let dashboardControls = false;
+/** Section the next sweep must start at; read from the dashboard, written back after each section. */
+let sweepCursor: { lang: string; slug: string } | null = null;
+let cursorMismatchWarned = false;
 let lastEnabledCheck = 0;
 let consecutiveAiFailures = 0;
 let consecutiveDbFailures = 0;
@@ -214,6 +217,7 @@ interface RemoteSettings {
   minBookPages: number;
   lastRunAt?: string | null;
   lastRunStatus?: string | null;
+  cursor?: { lang: string; slug: string } | null;
 }
 
 async function fetchRemoteSettings(): Promise<RemoteSettings | null> {
@@ -278,8 +282,30 @@ async function applyRemoteSettings(): Promise<'ok' | 'disabled' | 'already-ran'>
   if (!process.env.MIN_BOOK_PAGES) {
     process.env.MIN_BOOK_PAGES = String(settings.minBookPages);
   }
+  sweepCursor = settings.cursor ?? null;
 
   return 'ok';
+}
+
+async function saveCursor(cursor: { lang: string; slug: string } | null): Promise<void> {
+  if (config.dryRun || !dashboardControls) return;
+  try {
+    const response = await request<{ settings?: RemoteSettings }>('/api/admin/automation', {
+      method: 'PATCH',
+      body: { cursor }
+    });
+    sweepCursor = cursor;
+
+    // A server build without cursor support accepts the PATCH and silently
+    // drops the field; say so once instead of restarting every sweep unnoticed.
+    const stored = response?.settings?.cursor ?? null;
+    if (!cursorMismatchWarned && cursor && (!stored || stored.slug !== cursor.slug || stored.lang !== cursor.lang)) {
+      cursorMismatchWarned = true;
+      log('  ! the deployed admin API ignored the sweep cursor; deploy the current build for resume support');
+    }
+  } catch (error: any) {
+    log(`  ! could not save the sweep cursor (${error?.message || error})`);
+  }
 }
 
 async function refreshEnabledFlag(): Promise<void> {
@@ -946,6 +972,54 @@ async function fillSection(
   return added;
 }
 
+interface SectionSlot {
+  lang: LibraryLang;
+  category: Category;
+}
+
+/** Arabic edition first, then English, each in dashboard order. */
+async function buildSectionOrder(): Promise<SectionSlot[]> {
+  const slots: SectionSlot[] = [];
+
+  for (const lang of config.langs) {
+    const categories = await fetchCategories(lang);
+    const filtered = config.onlyCategory
+      ? categories.filter((category) => config.onlyCategory.split(',').includes(category.slug))
+      : categories;
+
+    if (filtered.length === 0) {
+      log(`No sections found for lang=${lang} (filter=${config.onlyCategory || 'none'})`);
+      continue;
+    }
+
+    log(`lang=${lang}: ${filtered.length} section(s) to process`);
+    for (const category of filtered) slots.push({ lang, category });
+  }
+
+  return slots;
+}
+
+/**
+ * A sweep that does not finish today must not restart from the first section
+ * tomorrow, otherwise the tail of the list never receives books. Rotating the
+ * list to the stored cursor makes the sweep advance and wrap around.
+ */
+function rotateToCursor(slots: SectionSlot[]): SectionSlot[] {
+  if (!sweepCursor) return slots;
+
+  const index = slots.findIndex(
+    (slot) => slot.lang === sweepCursor!.lang && slot.category.slug === sweepCursor!.slug
+  );
+
+  if (index <= 0) {
+    if (index < 0) log(`Stored cursor ${sweepCursor.lang}:${sweepCursor.slug} is gone; starting from the top`);
+    return slots;
+  }
+
+  log(`Resuming at ${sweepCursor.lang}:${sweepCursor.slug} (${index + 1}/${slots.length})`);
+  return [...slots.slice(index), ...slots.slice(0, index)];
+}
+
 async function sweep(): Promise<void> {
   const state = await loadState();
   state.sweepStartedAt = state.sweepStartedAt || nowIso();
@@ -956,64 +1030,61 @@ async function sweep(): Promise<void> {
   let processed = 0;
   let consecutiveSectionFailures = 0;
 
-  try {
-    for (const lang of config.langs) {
-      const categories = await fetchCategories(lang);
-      const filtered = config.onlyCategory
-        ? categories.filter((category) => config.onlyCategory.split(',').includes(category.slug))
-        : categories;
+  const slots = rotateToCursor(await buildSectionOrder());
+  const firstSlot = slots[0];
+  if (slots.length > 0 && !sweepCursor) {
+    await saveCursor({ lang: firstSlot.lang, slug: firstSlot.category.slug });
+  }
 
-      if (filtered.length === 0) {
-        log(`No sections found for lang=${lang} (filter=${config.onlyCategory || 'none'})`);
+  try {
+    for (let slotIndex = 0; slotIndex < slots.length; slotIndex++) {
+      const { lang, category } = slots[slotIndex];
+      const nextSlot = slots[(slotIndex + 1) % slots.length];
+      const key = `${lang}:${category.slug}`;
+      const existing = state.sections[key];
+
+      if (existing?.exhausted) {
+        log(`= ${key}: exhausted (${existing.exhaustedAt}), skipping`);
+        await saveCursor({ lang: nextSlot.lang, slug: nextSlot.category.slug });
         continue;
       }
 
-      log(`lang=${lang}: ${filtered.length} section(s) to process`);
-
-      for (const category of filtered) {
-        const key = `${lang}:${category.slug}`;
-        const existing = state.sections[key];
-
-        if (existing?.exhausted) {
-          log(`= ${key}: exhausted (${existing.exhaustedAt}), skipping`);
-          continue;
-        }
-
-        if (existing?.completedAt && existing.added >= config.booksPerSection) {
-          log(`= ${key}: already done today (+${existing.added})`);
-          continue;
-        }
-
-        await ensureCanContinue();
-
-        const sectionState = existing || emptySection();
-        const remaining = Math.max(0, config.booksPerSection - sectionState.added);
-        log(`> ${key} — targeting ${config.booksPerSection}, remaining ${remaining}`);
-
-        try {
-          await fillSection(lang, category, remaining, state, sectionState);
-          consecutiveSectionFailures = 0;
-        } catch (error) {
-          if (error instanceof StopRequested) throw error;
-          // One section the Worker cannot serve (it returns error 1102 when a
-          // search costs more CPU than the plan allows) must not cost the whole
-          // day: record it and move on, and stop only when the API looks down.
-          consecutiveSectionFailures++;
-          const reason =
-            error instanceof HttpError ? `HTTP ${error.status}` : String((error as any)?.message || error);
-          sectionState.details.push({ id: 'section-error', status: 'error', reason });
-          sectionState.completedAt = nowIso();
-          state.sections[key] = sectionState;
-          if (!config.dryRun) await saveState(state);
-          log(`  ! ${key} failed (${reason}); moving to the next section`);
-          if (consecutiveSectionFailures >= 3) {
-            log('Three sections in a row failed; stopping the sweep');
-            throw error;
-          }
-        }
-        processed++;
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (existing?.completedAt && existing.added >= config.booksPerSection) {
+        log(`= ${key}: already done today (+${existing.added})`);
+        await saveCursor({ lang: nextSlot.lang, slug: nextSlot.category.slug });
+        continue;
       }
+
+      await ensureCanContinue();
+
+      const sectionState = existing || emptySection();
+      const remaining = Math.max(0, config.booksPerSection - sectionState.added);
+      log(`> ${key} — targeting ${config.booksPerSection}, remaining ${remaining}`);
+
+      try {
+        await fillSection(lang, category, remaining, state, sectionState);
+        consecutiveSectionFailures = 0;
+      } catch (error) {
+        if (error instanceof StopRequested) throw error;
+        // One section the Worker cannot serve (it returns error 1102 when a
+        // search costs more CPU than the plan allows) must not cost the whole
+        // day: record it and move on, and stop only when the API looks down.
+        consecutiveSectionFailures++;
+        const reason =
+          error instanceof HttpError ? `HTTP ${error.status}` : String((error as any)?.message || error);
+        sectionState.details.push({ id: 'section-error', status: 'error', reason });
+        sectionState.completedAt = nowIso();
+        state.sections[key] = sectionState;
+        if (!config.dryRun) await saveState(state);
+        log(`  ! ${key} failed (${reason}); moving to the next section`);
+        if (consecutiveSectionFailures >= 3) {
+          log('Three sections in a row failed; stopping the sweep');
+          throw error;
+        }
+      }
+      processed++;
+      await saveCursor({ lang: nextSlot.lang, slug: nextSlot.category.slug });
+      await new Promise((resolve) => setTimeout(resolve, 1500));
     }
   } catch (error) {
     if (error instanceof StopRequested) {

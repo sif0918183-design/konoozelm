@@ -44,6 +44,16 @@ jobs:
         env:
           BASE_URL: https://hudalibrary.com
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          # Phase one of the rollout: 3 books per section. Raise the repository
+          # variable BOOKS_PER_CATEGORY to 9 once the reports look clean; the
+          # sweep then continues where it stopped instead of restarting.
+          BOOKS_PER_CATEGORY: ${{ vars.BOOKS_PER_CATEGORY || '3' }}
+          # "a complete book, not a volume": reject titles that announce a juz'
+          # or a volume, and ignore scans under 20 pages.
+          BOOK_COMPLETENESS: strict
+          MIN_BOOK_PAGES: '20'
+          # Ceiling for one run; the cursor carries the rest into the next slot.
+          MAX_BOOKS_PER_RUN: ${{ vars.MAX_BOOKS_PER_RUN || '60' }}
         run: >-
           pnpm exec tsx scripts/auto-add-books.ts --once
           ${{ github.event_name != 'workflow_dispatch' && '--skip-if-ran-today' || '' }}
