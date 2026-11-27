@@ -56,7 +56,7 @@ export default function EnglishLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className={`${tajawal.variable} ${amiri.variable} min-h-screen bg-[#f8f9fa] font-tajawal overflow-x-hidden`}>
+    <div className={`${tajawal.variable} ${amiri.variable} min-h-screen bg-[#f8f9fa] font-tajawal overflow-x-clip`}>
       <LanguageRedirector />
       <DocumentLanguageSetter />
       {children}

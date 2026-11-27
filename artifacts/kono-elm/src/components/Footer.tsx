@@ -17,7 +17,9 @@ export default function Footer({ lang = 'ar' }: FooterProps) {
   return (
     <footer className="mt-auto border-t border-gold-500/25 bg-primary-900 py-14 text-primary-50" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       <div className="max-w-6xl mx-auto px-4 text-center flex flex-col items-center">
-        <Logo lang={lang} className="mb-6 scale-75 md:scale-90" />
+        <div className="mb-6 w-[190px] md:w-[230px]">
+          <Logo lang={lang} />
+        </div>
 
         <div className="mb-8">
           <button

@@ -160,14 +160,14 @@ export default function BookCard({ book, lang = 'ar', initialFiles, initialSeoSl
             onClick={handleRead}
             disabled={isLoadingFiles}
             className={cn(
-              "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-all duration-300 sm:text-sm",
+              "flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-2 text-[11px] font-bold transition-all duration-300 sm:gap-1.5 sm:px-3 sm:text-sm",
               "bg-primary-900 text-white hover:bg-primary-800 active:scale-95 disabled:opacity-50"
             )}
           >
             {isLoadingFiles ? (
-              <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
+              <Loader2 className="h-4 w-4 flex-shrink-0 animate-spin" />
             ) : (
-              <BookOpen className="w-4 h-4 flex-shrink-0" />
+              <BookOpen className="hidden h-4 w-4 flex-shrink-0 sm:block" />
             )}
             <span className="whitespace-nowrap">{t.read_now}</span>
           </button>
@@ -176,15 +176,15 @@ export default function BookCard({ book, lang = 'ar', initialFiles, initialSeoSl
             onClick={handleDownload}
             disabled={isLoadingFiles || files.length === 0}
             className={cn(
-              "flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-primary-900/15 px-3 py-2 text-xs font-bold transition-all duration-300 sm:text-sm",
+              "flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border border-primary-900/15 px-2 py-2 text-[11px] font-bold transition-all duration-300 sm:gap-1.5 sm:px-3 sm:text-sm",
               "bg-white text-primary-900 hover:border-primary-900/30 hover:bg-primary-50 active:scale-95 disabled:opacity-50"
             )}
             title={t.download}
           >
             {isLoadingFiles ? (
-              <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
+              <Loader2 className="h-4 w-4 flex-shrink-0 animate-spin" />
             ) : (
-              <Download className="w-4 h-4 flex-shrink-0" />
+              <Download className="hidden h-4 w-4 flex-shrink-0 sm:block" />
             )}
             <span className="whitespace-nowrap">{t.download}</span>
           </button>

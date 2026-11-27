@@ -118,6 +118,15 @@ export default function SiteHeader({ lang = 'ar', categories }: SiteHeaderProps)
           <button
             type="button"
             onClick={() => setOpenMenu(openMenu === 'mobile' ? 'none' : 'mobile')}
+            className="rounded-full p-2 text-primary-900 transition hover:bg-primary-900/5 md:hidden"
+            aria-label={t.search_placeholder}
+          >
+            <Search className="h-5 w-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOpenMenu(openMenu === 'mobile' ? 'none' : 'mobile')}
             className="rounded-full p-2 text-primary-900 transition hover:bg-primary-900/5 lg:hidden"
             aria-label={lang === 'en' ? 'Menu' : 'القائمة'}
           >
