@@ -104,6 +104,16 @@ ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once
   `workflow_dispatch` too). It only needs the `ADMIN_PASSWORD` secret; the
   switch, the caps and the settings come from the dashboard.
 
+### Counts and gates
+
+- `getCategoryBookCounts` pages through `seo_books` 1000 rows at a time: PostgREST
+  caps a response at 1000 rows and both editions are past it, so a single query
+  made every later section report zero (in the dashboard and in the sweep's own
+  "expected +N, database reports +0" check).
+- `BOOK_COMPLETENESS=strict` rejects a title that marks one volume: `جـ 07`,
+  a trailing `(٩)`, `الجزء_الاول`, `Vol. 3`, `part 2`, and so on. Titles that
+  announce a complete set (`كامل`, `المجموعة الكاملة`, `complete`) pass first.
+
 ## Database
 
 - `scripts/automation_settings.sql` creates the dashboard switch table
