@@ -114,6 +114,26 @@ ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once
   a trailing `(٩)`, `الجزء_الاول`, `Vol. 3`, `part 2`, and so on. Titles that
   announce a complete set (`كامل`, `المجموعة الكاملة`, `complete`) pass first.
 
+### General library sections
+
+Both editions carry eighteen general sections alongside the Islamic ones, so
+`src/lib/category-queries.ts` is the file that decides whether they fill:
+
+- A new section must be listed in `GENERAL_SECTIONS`. Without it the Islamic
+  topic gate runs and rejects every real medicine or engineering book.
+- Every section needs `SECTION_QUERIES` (3-5 archive.org terms) and a
+  `SECTION_REQUIREMENTS` pattern, because a general section has no topic gate of
+  its own — an unguarded query fills the section with whatever matched.
+- The eighteen English slugs are in `TITLE_ONLY_SECTIONS`: their pools run to
+  six figures and subject tags are noise ("Human-animal relationships --
+  Psychological aspects" put a memoir in Psychology), so only title and author
+  are tested.
+- `SECTION_EXCLUSIONS` rejects fiction markers (`FICTION`), court opinions and
+  government reports (`NOT_A_BOOK`), and per-section false friends such as
+  الطباعة for الطب or إسلامي in the general history section.
+- Arabic title syntax is a real constraint: a bare `نحو` is the preposition, so
+  the grammar section matches `النحو` and `علم النحو` only.
+
 ## Database
 
 - `scripts/automation_settings.sql` creates the dashboard switch table

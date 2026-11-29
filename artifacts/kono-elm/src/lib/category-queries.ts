@@ -234,7 +234,7 @@ const SECTION_REQUIREMENTS: Record<string, RegExp> = {
   // English books about Arabic literature rarely repeat the word in the title,
   'arabic-literature': /arabic|adab|mahfouz/i,
   'arabic-poetry': /arabic|diwan|qasida/i,
-  'world-history': /world history|history of|civilization|ancient|medieval|empire|century/i,
+  'world-history': /world history|history of the world|civilization|ancient|medieval|empire|global history/i,
   'philosophy-logic': /philosoph|logic|metaphysic|epistemolog|aristotle|plato|kant/i,
   'medicine-health': /medicine|medical|health|disease|surgery|anatomy|physician|clinical|nursing|diagnos/i,
   'natural-sciences': /physics|chemistry|biology|botany|zoology|geology|astronomy|natural science|scientist/i,
@@ -256,6 +256,17 @@ const SECTION_REQUIREMENTS: Record<string, RegExp> = {
  */
 const FICTION = /\bfiction\b|\bnovel\b|short stor|\bpoems?\b|juvenile fiction|\bstories\b/i;
 
+/**
+ * archive.org files court opinions and government reports as texts, and their
+ * titles carry the topic word: "Freeland v. Foothills Professional Pharmacy"
+ * reached the pharmacy section on the word Pharmacy alone.
+ */
+const NOT_A_BOOK = /\bv\.\s|\bplaintiff\b|\bdefendant\b|\bcourt\b|subcommittee|congressional|public law|federal register|government order|\breport to\b/i;
+
+const anyOf = (...patterns: RegExp[]) => new RegExp(patterns.map((r) => `(?:${r.source})`).join('|'), 'i');
+
+const FICTION_AND_DOCS = anyOf(FICTION, NOT_A_BOOK);
+
 const SECTION_EXCLUSIONS: Record<string, RegExp> = {
   'كتب-الهندسة': /وراث|جيني|genetic/i,
   'كتب-الفنون': /(?:بيت|دار|مكتبة|مؤسسة|وزارة|كلية|جامعة)\s*(?:ال)?فنون/i,
@@ -264,19 +275,19 @@ const SECTION_EXCLUSIONS: Record<string, RegExp> = {
   // Islamic history has its own section; without this every سيرة and فتح book
   // lands in the general history section instead.
   'كتب-التاريخ-العام': /إسلامي|islamic/i,
-  'world-history': /islamic history|history of islam/i,
-  'engineering': /genetic|gene therapy|biomedical/i,
-  'psychology': FICTION,
-  'medicine-health': FICTION,
-  'natural-sciences': FICTION,
-  'mathematics': FICTION,
-  'economics-business': FICTION,
-  'computers-programming': FICTION,
-  'agriculture': FICTION,
-  'philosophy-logic': FICTION,
-  'self-development': FICTION,
-  'pharmacy-pharmacology': FICTION,
-  'encyclopedias-dictionaries': FICTION
+  'world-history': anyOf(/islamic history|history of islam/i, NOT_A_BOOK),
+  'engineering': anyOf(/genetic|gene therapy|biomedical/i, NOT_A_BOOK),
+  'psychology': FICTION_AND_DOCS,
+  'medicine-health': FICTION_AND_DOCS,
+  'natural-sciences': FICTION_AND_DOCS,
+  'mathematics': FICTION_AND_DOCS,
+  'economics-business': FICTION_AND_DOCS,
+  'computers-programming': FICTION_AND_DOCS,
+  'agriculture': FICTION_AND_DOCS,
+  'self-development': FICTION_AND_DOCS,
+  'pharmacy-pharmacology': FICTION_AND_DOCS,
+  'encyclopedias-dictionaries': FICTION_AND_DOCS,
+  'philosophy-logic': FICTION
 };
 
 /**
