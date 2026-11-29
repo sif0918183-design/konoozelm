@@ -29,6 +29,7 @@
  * These sections are gated by their own requirement instead.
  */
 export const GENERAL_SECTIONS = new Set([
+  // Arabic edition
   'كتب-الصيدلة',
   'كتب-الهندسة',
   'كتب-الزراعة',
@@ -36,7 +37,37 @@ export const GENERAL_SECTIONS = new Set([
   'كتب-الذكاء-الاصطناعي',
   'كتب-الفنون',
   'كتب-الأطفال',
-  'كتب-التنمية-البشرية'
+  'كتب-التنمية-البشرية',
+  'كتب-الأدب-العربي',
+  'كتب-الشعر-والدواوين',
+  'كتب-اللغة-العربية-والنحو',
+  'كتب-التاريخ-العام',
+  'كتب-الفلسفة-والمنطق',
+  'كتب-الطب-والصحة',
+  'كتب-العلوم-الطبيعية',
+  'كتب-الاقتصاد-وإدارة-الأعمال',
+  'كتب-علم-النفس',
+  'كتب-الموسوعات-والمعاجم',
+
+  // English edition
+  'childrens-books',
+  'engineering',
+  'arts-calligraphy',
+  'self-development',
+  'pharmacy-pharmacology',
+  'computers-programming',
+  'agriculture',
+  'artificial-intelligence',
+  'arabic-literature',
+  'arabic-poetry',
+  'world-history',
+  'philosophy-logic',
+  'medicine-health',
+  'natural-sciences',
+  'economics-business',
+  'psychology',
+  'encyclopedias-dictionaries',
+  'mathematics'
 ]);
 
 export function isGeneralSection(categorySlug: string | undefined | null): boolean {
@@ -69,6 +100,28 @@ const SECTION_QUERIES: Record<string, string[]> = {
   'ibn-taymiyyah-books': ['Ibn Taymiyyah', 'Taqi al-Din Ibn Taymiyyah'],
   'ibn-alqayyim-books': ['Ibn al-Qayyim', 'Ibn Qayyim al-Jawziyya'],
 
+  // English general library
+  'childrens-books': ["children's stories", 'books for children', 'children literature', 'fairy tales', 'juvenile fiction'],
+  'engineering': ['engineering', 'mechanical engineering', 'civil engineering', 'electrical engineering'],
+  'arts-calligraphy': ['art history', 'painting', 'calligraphy', 'sculpture', 'music theory'],
+  'self-development': ['self help', 'personal development', 'habits success', 'motivation'],
+  'pharmacy-pharmacology': ['pharmacy', 'pharmacology', 'dispensing drugs', 'prescription medicine'],
+  'computers-programming': ['computer programming', 'software engineering', 'computer science', 'algorithms data structures'],
+  'agriculture': ['agriculture', 'farming', 'crop production', 'soil science', 'irrigation'],
+  'artificial-intelligence': ['artificial intelligence', 'machine learning', 'deep learning', 'neural networks'],
+  // A bare "Arabic literature" also matches the collection "Language & Literature"
+  // and returns tow trucks, so these two are restricted to the title field.
+  'arabic-literature': ['title:("Arabic literature")', 'title:("Arabic novel" OR "Arabic fiction")', 'title:("Arabic short stories" OR "Arabic prose")'],
+  'arabic-poetry': ['title:("Arabic poetry")', 'title:("Arabic poems")', 'title:("Arabic poets")'],
+  'world-history': ['world history', 'history of civilization', 'ancient history', 'medieval history'],
+  'philosophy-logic': ['philosophy', 'logic', 'history of philosophy', 'Greek philosophy'],
+  'medicine-health': ['medicine', 'history of medicine', 'diseases', 'surgery', 'public health'],
+  'natural-sciences': ['physics', 'chemistry', 'biology', 'astronomy', 'natural science'],
+  'economics-business': ['economics', 'business management', 'accounting', 'marketing', 'finance'],
+  'psychology': ['psychology', 'psychoanalysis', 'cognitive psychology', 'mental health'],
+  'encyclopedias-dictionaries': ['encyclopedia', 'dictionary', 'Arabic dictionary', 'lexicon'],
+  'mathematics': ['mathematics', 'algebra', 'geometry', 'calculus', 'statistics'],
+
   // Arabic edition
   'القرآن-الكريم-وعلومه': ['علوم القرآن', 'القرآن الكريم', 'المصاحف'],
   'التجويد-والقراءات': ['التجويد', 'القراءات', 'أحكام التجويد'],
@@ -96,7 +149,17 @@ const SECTION_QUERIES: Record<string, string[]> = {
   'كتب-الصيدلة': ['الصيدلة', 'الأدوية', 'علم الأدوية'],
   'كتب-الهندسة': ['الهندسة', 'الميكانيكا', 'الكهرباء'],
   'كتب-الزراعة': ['الزراعة', 'النبات', 'المحاصيل'],
-  'كتب-الفنون': ['الفنون', 'الخط العربي', 'الرسم']
+  'كتب-الفنون': ['الفنون', 'الخط العربي', 'الرسم'],
+  'كتب-الأدب-العربي': ['الأدب العربي', 'تاريخ الأدب العربي', 'الروايات العربية', 'القصص العربية', 'النقد الأدبي'],
+  'كتب-الشعر-والدواوين': ['الشعر العربي', 'ديوان', 'الدواوين الشعرية', 'القصائد', 'الشعر الجاهلي'],
+  'كتب-اللغة-العربية-والنحو': ['النحو', 'الصرف', 'شرح ابن عقيل', 'الآجرومية', 'البلاغة العربية'],
+  'كتب-التاريخ-العام': ['التاريخ العام', 'تاريخ الحضارات', 'الحضارة', 'تاريخ الأمم', 'تاريخ العالم'],
+  'كتب-الفلسفة-والمنطق': ['الفلسفة', 'المنطق', 'الفلسفة اليونانية', 'ابن رشد', 'الفارابي'],
+  'كتب-الطب-والصحة': ['الطب', 'الطب العربي', 'الأمراض', 'الصحة', 'العلاج'],
+  'كتب-العلوم-الطبيعية': ['الفيزياء', 'الكيمياء', 'علم الأحياء', 'علم الفلك', 'العلوم الطبيعية'],
+  'كتب-الاقتصاد-وإدارة-الأعمال': ['الاقتصاد', 'إدارة الأعمال', 'التجارة', 'المحاسبة', 'التسويق'],
+  'كتب-علم-النفس': ['علم النفس', 'التحليل النفسي', 'علم النفس التربوي', 'سيكولوجية'],
+  'كتب-الموسوعات-والمعاجم': ['المعجم', 'القاموس', 'الموسوعة', 'لسان العرب', 'معجم اللغة العربية']
 
   // Sections below are not religious, so the Islamic-topic gate must not apply
   // to them: it used to reject every real pharmacy or engineering book and let
@@ -143,7 +206,42 @@ const SECTION_REQUIREMENTS: Record<string, RegExp> = {
   'كتب-الذكاء-الاصطناعي': /(?:ال)?ذكاء\s*(?:ال)?[اأإ]صطناعي|(?:ال)?تعلم\s*(?:ال)?آلة|(?:ال)?تعلم\s*(?:ال)?عميق|شبكات\s*عصبية|artificial intelligence|machine learning|deep learning|neural/i,
   'كتب-الفنون': /فنون|رسم|تصوير|موسيق|نحت|خط\s*عربي|art\b|painting|music|sculpt|calligraph/i,
   'كتب-الأطفال': /أطفال|طفل|حكايات|قصص|child|kid|stories|story/i,
-  'كتب-التنمية-البشرية': /(?:ال)?تنمية\s*(?:ال)?بشرية|(?:ال)?تطوير\s*(?:ال)?ذات|مهارات\s*(?:ال)?حياة|نجاح|self[- ]?help|personal development|life skills/i
+  'كتب-التنمية-البشرية': /(?:ال)?تنمية\s*(?:ال)?بشرية|(?:ال)?تطوير\s*(?:ال)?ذات|مهارات\s*(?:ال)?حياة|نجاح|self[- ]?help|personal development|life skills/i,
+
+  // Arabic general library, added with the sections themselves. "الطب" needs a
+  // lookahead because الطباعة and الطبقات are the same three letters, and a bare
+  // "نحو" is the preposition "towards" far more often than the discipline.
+  'كتب-الأدب-العربي': /أدب|آداب|روا(?:ية|يات)|قصص|قصة|نقد أدبي|literature|novel|fiction|literary|short stor/i,
+  'كتب-الشعر-والدواوين': /شعر|شاعر|ديوان|قصائد|قصيدة|poetry|poem|poet|diwan/i,
+  'كتب-اللغة-العربية-والنحو': /النحو|علم النحو|الصرف|إعراب|بلاغ|اللغة العربية|الآجرومية|ابن عقيل|سيبويه|grammar|nahw|sarf|syntax|morpholog/i,
+  'كتب-التاريخ-العام': /تاريخ|حضارة|history|civilization/i,
+  'كتب-الفلسفة-والمنطق': /فلسف|منطق|أفلاطون|أرسطو|ابن رشد|الفارابي|philosoph|logic|aristotle|plato/i,
+  'كتب-الطب-والصحة': /(?:ال)?طب(?!اع|اق|يع|ق)|طبيب|أطباء|الأمراض|الصحة|العلاج|التشريح|الجراحة|medicine|medical|health|disease|anatomy|surgery|physician/i,
+  'كتب-العلوم-الطبيعية': /فيزياء|كيمياء|أحياء|علم النبات|علم الحيوان|الجيولوجيا|الفلك|physics|chemistry|biology|botany|zoology|geology|astronomy|natural science/i,
+  'كتب-الاقتصاد-وإدارة-الأعمال': /اقتصاد|إدارة|أعمال|تجارة|محاسبة|تسويق|econom|business|management|commerce|accounting|marketing|finance/i,
+  'كتب-علم-النفس': /علم النفس|النفس|نفسي|سيكولوج|psycholog|psychoanalys|mental health/i,
+  'كتب-الموسوعات-والمعاجم': /معجم|قاموس|موسوعة|dictionary|encyclopedia|lexicon|glossary/i,
+
+  // English general library
+  'childrens-books': /child|kid|juvenile|nursery|fairy tale|stories for/i,
+  'engineering': /engineer|mechanic|electrical|civil|structural|hydraul/i,
+  'arts-calligraphy': /\barts?\b|painting|drawing|calligraph|sculpt|music|design/i,
+  'self-development': /self[- ]?help|personal development|success|habit|motivat|productiv|confidence|mindset/i,
+  'pharmacy-pharmacology': /pharmac|drug|dispens|prescription|medicament/i,
+  'computers-programming': /comput|program|software|coding|algorithm|python|java\b|database|network/i,
+  'agriculture': /agricultur|farm|crop|soil|horticultur|livestock|irrigation|plant/i,
+  'artificial-intelligence': /artificial intelligence|machine learning|deep learning|neural|data science|robot|algorithm/i,
+  // English books about Arabic literature rarely repeat the word in the title,
+  'arabic-literature': /arabic|adab|mahfouz/i,
+  'arabic-poetry': /arabic|diwan|qasida/i,
+  'world-history': /world history|history of|civilization|ancient|medieval|empire|century/i,
+  'philosophy-logic': /philosoph|logic|metaphysic|epistemolog|aristotle|plato|kant/i,
+  'medicine-health': /medicine|medical|health|disease|surgery|anatomy|physician|clinical|nursing|diagnos/i,
+  'natural-sciences': /physics|chemistry|biology|botany|zoology|geology|astronomy|natural science|scientist/i,
+  'economics-business': /econom|business|management|commerce|accounting|marketing|finance|entrepreneur/i,
+  'psychology': /psycholog|psychoanalys|mental health|behavio|cognitive|freud|personality/i,
+  'encyclopedias-dictionaries': /encyclopedia|dictionary|lexicon|glossary|thesaurus/i,
+  'mathematics': /mathemat|algebra|geometry|calculus|arithmetic|statistic|number theory|trigonometry/i
 };
 
 /**
@@ -151,10 +249,62 @@ const SECTION_REQUIREMENTS: Record<string, RegExp> = {
  * something else: "الهندسة الوراثية" is genetics and "بيت الفنون" is a
  * publisher. The requirement alone accepted both.
  */
+/**
+ * Archive.org tags fiction with its subject ("Commitment (Psychology)"), so a
+ * topical match alone put a short-story collection in the Psychology section.
+ * Non-literature sections reject fiction markers outright.
+ */
+const FICTION = /\bfiction\b|\bnovel\b|short stor|\bpoems?\b|juvenile fiction|\bstories\b/i;
+
 const SECTION_EXCLUSIONS: Record<string, RegExp> = {
   'كتب-الهندسة': /وراث|جيني|genetic/i,
-  'كتب-الفنون': /(?:بيت|دار|مكتبة|مؤسسة|وزارة|كلية|جامعة)\s*(?:ال)?فنون/i
+  'كتب-الفنون': /(?:بيت|دار|مكتبة|مؤسسة|وزارة|كلية|جامعة)\s*(?:ال)?فنون/i,
+  'كتب-اللغة-العربية-والنحو': /سعر الصرف|الصرف الصحي|exchange rate/i,
+  'كتب-الشعر-والدواوين': /شعرانية|حلاقة|تجميل/i,
+  // Islamic history has its own section; without this every سيرة and فتح book
+  // lands in the general history section instead.
+  'كتب-التاريخ-العام': /إسلامي|islamic/i,
+  'world-history': /islamic history|history of islam/i,
+  'engineering': /genetic|gene therapy|biomedical/i,
+  'psychology': FICTION,
+  'medicine-health': FICTION,
+  'natural-sciences': FICTION,
+  'mathematics': FICTION,
+  'economics-business': FICTION,
+  'computers-programming': FICTION,
+  'agriculture': FICTION,
+  'philosophy-logic': FICTION,
+  'self-development': FICTION,
+  'pharmacy-pharmacology': FICTION,
+  'encyclopedias-dictionaries': FICTION
 };
+
+/**
+ * The English general sections carry enormous pools, so their subject tags are
+ * noise: "Human-animal relationships -- Psychological aspects" put a memoir in
+ * Psychology. Those sections therefore trust the title and the author only —
+ * a book about psychology names the subject there.
+ */
+const TITLE_ONLY_SECTIONS = new Set([
+  'childrens-books',
+  'engineering',
+  'arts-calligraphy',
+  'self-development',
+  'pharmacy-pharmacology',
+  'computers-programming',
+  'agriculture',
+  'artificial-intelligence',
+  'arabic-literature',
+  'arabic-poetry',
+  'world-history',
+  'philosophy-logic',
+  'medicine-health',
+  'natural-sciences',
+  'economics-business',
+  'psychology',
+  'encyclopedias-dictionaries',
+  'mathematics'
+]);
 
 /**
  * The description is deliberately excluded: almost every Islamic book quotes Ibn
@@ -169,7 +319,9 @@ export function sectionRequirementMatches(
   const requirement = SECTION_REQUIREMENTS[categorySlug];
   if (!requirement) return true;
   const subjects = Array.isArray(item.subjects) ? item.subjects.join(' ') : item.subjects || '';
-  const haystack = [item.title, item.author, subjects].filter(Boolean).join(' ');
+  const haystack = TITLE_ONLY_SECTIONS.has(categorySlug)
+    ? [item.title, item.author].filter(Boolean).join(' ')
+    : [item.title, item.author, subjects].filter(Boolean).join(' ');
   const exclusion = SECTION_EXCLUSIONS[categorySlug];
   if (exclusion && exclusion.test(haystack)) return false;
   return requirement.test(haystack);
