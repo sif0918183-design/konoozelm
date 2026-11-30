@@ -134,6 +134,22 @@ Both editions carry eighteen general sections alongside the Islamic ones, so
 - Arabic title syntax is a real constraint: a bare `نحو` is the preposition, so
   the grammar section matches `النحو` and `علم النحو` only.
 
+## Cloudflare KV budget
+
+The account is on the Workers free tier, where Workers KV allows 1,000 writes
+a day (reads have 100k). Every ISR re-render is one KV write, so the page
+windows are a budget, not a taste:
+
+- Home and category pages: 7200s. At 1800s the sweep plus normal traffic pushed
+  the account past the daily write cap and Cloudflare started answering 429.
+- Book pages: 259200s. A stored book does not change; the admin edit paths
+  (`fix-description`, `books` PATCH) are the reason it is not longer.
+- Author pages: 7200s. Sitemap: 21600s.
+
+`revalidatePath` is a no-op here: `open-next.config.ts` configures no tag cache,
+so the calls in the admin routes do nothing and freshness comes from these
+windows alone. Shortening a window needs a KV plan change or an R2 cache first.
+
 ## Database
 
 - `scripts/automation_settings.sql` creates the dashboard switch table

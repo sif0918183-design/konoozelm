@@ -6,7 +6,7 @@ import { BookOpen, Download, User, Tag, ChevronRight, Book as BookIcon, Sparkles
 import { getCategories, getBookByArchiveId, getBooksByCategory, getBooksByAuthor, getAuthorBySlug, getBookBySlug, getBookBySuffix, getRecentBooks, saveSeoBook, saveCategory } from '@/lib/seo-data';
 import { getBookDetails, getBookFiles } from '@/lib/archive-api';
 
-export const revalidate = 86400; // a stored book does not change
+export const revalidate = 259200; // a stored book does not change
 import BookCard from '@/components/BookCard';
 import { slugify, getSiteUrl, isAuthorUnknown } from '@/lib/utils';
 import { getShortSlug, isNewDeterministicSlug, extractSuffix } from '@/lib/slug-utils';

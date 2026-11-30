@@ -7,7 +7,7 @@ import { getCategories, getBookByArchiveId, getBooksByCategory, getBooksByAuthor
 import { getBookDetails, getBookFiles } from '@/lib/archive-api';
 import BookCard from '@/components/BookCard';
 
-export const revalidate = 86400; // a stored book does not change
+export const revalidate = 259200; // a stored book does not change
 import { generateEnglishSlug, getSiteUrl, isAuthorUnknown } from '@/lib/utils';
 import { getShortSlug, isNewDeterministicSlug, extractSuffix } from '@/lib/slug-utils';
 import { cleanBookTitle } from '@/lib/book-title';
