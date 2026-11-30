@@ -134,21 +134,23 @@ Both editions carry eighteen general sections alongside the Islamic ones, so
 - Arabic title syntax is a real constraint: a bare `نحو` is the preposition, so
   the grammar section matches `النحو` and `علم النحو` only.
 
-## Cloudflare KV budget
+## Cloudflare cache budget
 
-The account is on the Workers free tier, where Workers KV allows 1,000 writes
-a day (reads have 100k). Every ISR re-render is one KV write, so the page
-windows are a budget, not a taste:
+The incremental cache lives in R2 (`konoozelm-cache`, binding
+`NEXT_INC_CACHE_R2_BUCKET`), not in Workers KV. KV on the free tier allows
+1,000 writes a day and every ISR re-render is one write; with 84 sections and a
+few hundred new books a day the account crossed that cap and Cloudflare started
+answering 429. R2 allows a million writes a month.
 
-- Home and category pages: 7200s. At 1800s the sweep plus normal traffic pushed
-  the account past the daily write cap and Cloudflare started answering 429.
-- Book pages: 259200s. A stored book does not change; the admin edit paths
-  (`fix-description`, `books` PATCH) are the reason it is not longer.
-- Author pages: 7200s. Sitemap: 21600s.
-
-`revalidatePath` is a no-op here: `open-next.config.ts` configures no tag cache,
-so the calls in the admin routes do nothing and freshness comes from these
-windows alone. Shortening a window needs a KV plan change or an R2 cache first.
+- Do not move the cache back to KV without a plan change: the write rate is
+  driven by how many pages get rendered, which grows with the library.
+- KV is still bound (`NEXT_INC_CACHE_KV`) but only `worker.ts` uses it, for the
+  cron tick and dispatch bookkeeping: a couple of operations per run.
+- `revalidatePath` is a no-op here: `open-next.config.ts` configures no tag
+  cache, so the calls in the admin routes do nothing and freshness comes from
+  the page windows alone (30 min for home and sections, 1 day for books).
+- Each deploy changes the build id in the cache key, so the first visit to every
+  page after a deploy is a re-render. That is fine on R2, it was not on KV.
 
 ## Database
 

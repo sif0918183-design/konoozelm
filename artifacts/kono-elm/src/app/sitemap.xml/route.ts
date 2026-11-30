@@ -2,7 +2,7 @@ import { getSeoBooks, getCategories, getAuthors } from '@/lib/seo-data';
 import { getShortSlug } from '@/lib/slug-utils';
 import { getSiteUrl } from '@/lib/utils';
 
-export const revalidate = 21600; // six hours: every render is a KV write
+export const revalidate = 3600;
 
 /**
  * A book never changes once it is stored, so its creation date is an honest
