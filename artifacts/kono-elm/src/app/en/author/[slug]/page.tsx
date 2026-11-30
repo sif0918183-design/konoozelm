@@ -9,7 +9,7 @@ import Logo from '@/components/Logo';
 import { getSiteUrl } from '@/lib/utils';
 import { getShortSlug } from '@/lib/slug-utils';
 
-export const revalidate = 7200;
+export const revalidate = 21600;
 
 interface Props {
   params: { slug: string };

@@ -9,5 +9,10 @@ import { withRegionalCache } from "@opennextjs/cloudflare/overrides/incremental-
 // The regional cache keeps hits in the data centre's Cache API, so a page view
 // costs at most one R2 read per region per entry lifetime rather than one each.
 export default defineCloudflareConfig({
-  incrementalCache: withRegionalCache(r2IncrementalCache, { mode: "long-lived" }),
+  incrementalCache: withRegionalCache(r2IncrementalCache, {
+    mode: "long-lived",
+    // Long-lived mode otherwise re-reads the store on every cache hit to keep
+    // the regional copy fresh, which turned one page view into one R2 read.
+    shouldLazilyUpdateOnCacheHit: false,
+  }),
 });
