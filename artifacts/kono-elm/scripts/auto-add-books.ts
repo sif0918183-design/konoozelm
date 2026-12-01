@@ -1061,30 +1061,54 @@ async function sweep(): Promise<void> {
       const remaining = Math.max(0, config.booksPerSection - sectionState.added);
       log(`> ${key} — targeting ${config.booksPerSection}, remaining ${remaining}`);
 
-      try {
-        await fillSection(lang, category, remaining, state, sectionState);
-        consecutiveSectionFailures = 0;
-      } catch (error) {
-        if (error instanceof StopRequested) throw error;
-        // One section the Worker cannot serve (it returns error 1102 when a
-        // search costs more CPU than the plan allows) must not cost the whole
-        // day: record it and move on, and stop only when the API looks down.
-        consecutiveSectionFailures++;
-        const reason =
-          error instanceof HttpError ? `HTTP ${error.status}` : String((error as any)?.message || error);
-        sectionState.details.push({ id: 'section-error', status: 'error', reason });
-        sectionState.completedAt = nowIso();
-        state.sections[key] = sectionState;
-        if (!config.dryRun) await saveState(state);
-        log(`  ! ${key} failed (${reason}); moving to the next section`);
-        if (consecutiveSectionFailures >= 3) {
-          log('Three sections in a row failed; stopping the sweep');
-          throw error;
+      let sectionFailed = false;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await fillSection(
+            lang,
+            category,
+            Math.max(0, config.booksPerSection - sectionState.added),
+            state,
+            sectionState
+          );
+          consecutiveSectionFailures = 0;
+          break;
+        } catch (error) {
+          if (error instanceof StopRequested) throw error;
+          const reason =
+            error instanceof HttpError ? `HTTP ${error.status}` : String((error as any)?.message || error);
+          const transient = !(error instanceof HttpError) || error.status >= 500;
+
+          // The Worker answers 503 when a burst of searches runs it out of CPU,
+          // and archive.org throttles bursts too. Both clear on their own, so a
+          // section gets one more try after a pause before it is written off.
+          if (transient && attempt < 3) {
+            log(`  ! ${key} ${reason}; retrying in ${attempt * 30}s`);
+            await new Promise((resolve) => setTimeout(resolve, attempt * 30000));
+            continue;
+          }
+
+          // One section the Worker cannot serve must not cost the whole day:
+          // record it and move on, and stop only when the API looks down.
+          consecutiveSectionFailures++;
+          sectionFailed = true;
+          sectionState.details.push({ id: 'section-error', status: 'error', reason });
+          sectionState.completedAt = nowIso();
+          state.sections[key] = sectionState;
+          if (!config.dryRun) await saveState(state);
+          log(`  ! ${key} failed (${reason}); moving to the next section`);
+          if (consecutiveSectionFailures >= 6) {
+            log('Six sections in a row failed; stopping the sweep');
+            throw error;
+          }
+          break;
         }
       }
       processed++;
       await saveCursor({ lang: nextSlot.lang, slug: nextSlot.category.slug });
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      // A section that just failed usually means the Worker or archive.org is
+      // under pressure, so give the next one a longer breather.
+      await new Promise((resolve) => setTimeout(resolve, sectionFailed ? 45000 : 1500));
     }
   } catch (error) {
     if (error instanceof StopRequested) {
