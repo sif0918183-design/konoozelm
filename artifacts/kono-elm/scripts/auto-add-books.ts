@@ -165,6 +165,8 @@ const config = {
   skipIfRanToday: flags.has('--skip-if-ran-today') || process.env.SKIP_IF_RAN_TODAY === 'true'
 };
 
+const USER_AGENT = 'hudalibrary-sweep/1.0 (+https://hudalibrary.com)';
+
 let sessionCookie = '';
 let dashboardControls = false;
 /** Section the next sweep must start at; read from the dashboard, written back after each section. */
@@ -382,7 +384,12 @@ async function request<T>(
   init: { method?: string; body?: unknown; authenticated?: boolean } = {}
 ): Promise<T> {
   const url = `${config.baseUrl}${pathname}`;
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    // A bare Node user agent looks like a scraper to Cloudflare's bot rules and
+    // earns a 503 challenge page mid-sweep; this is the site's own automation.
+    'User-Agent': USER_AGENT
+  };
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
   if (init.authenticated !== false && sessionCookie) headers.Cookie = sessionCookie;
 
@@ -438,16 +445,29 @@ async function login(): Promise<void> {
     throw new Error('ADMIN_PASSWORD is required (export it in the environment)');
   }
 
-  const response = await fetch(`${config.baseUrl}/api/admin/auth`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password: config.password })
-  });
+  let response: Response | null = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    response = await fetch(`${config.baseUrl}/api/admin/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': USER_AGENT },
+      body: JSON.stringify({ password: config.password })
+    });
 
-  if (response.status === 429) {
-    throw new Error('Login throttled by the server (HTTP 429). Wait for the window to expire.');
+    if (response.status === 429) {
+      throw new Error('Login throttled by the server (HTTP 429). Wait for the window to expire.');
+    }
+
+    // Cloudflare answers 503 with a challenge page when a runner's IP looks
+    // hostile, and the block lifts on its own: retrying beats losing the day.
+    if (response.status < 500) break;
+    if (attempt < 3) {
+      const waitMs = attempt * 60000;
+      log(`  ! login HTTP ${response.status}, retrying in ${waitMs / 1000}s`);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
   }
 
+  if (!response) throw new Error('Login failed without a response');
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     throw new Error(`Login failed (HTTP ${response.status}). ${body.slice(0, 200)}`);
@@ -1108,7 +1128,11 @@ async function sweep(): Promise<void> {
       await saveCursor({ lang: nextSlot.lang, slug: nextSlot.category.slug });
       // A section that just failed usually means the Worker or archive.org is
       // under pressure, so give the next one a longer breather.
-      await new Promise((resolve) => setTimeout(resolve, sectionFailed ? 45000 : 1500));
+      // Roughly one request a second keeps the sweep under Cloudflare's bot
+      // heuristics; the earlier 1.5s gap drew a 503 challenge after ~40 minutes.
+      await new Promise((resolve) =>
+        setTimeout(resolve, sectionFailed ? 45000 : 4000 + Math.floor(Math.random() * 2000))
+      );
     }
   } catch (error) {
     if (error instanceof StopRequested) {
