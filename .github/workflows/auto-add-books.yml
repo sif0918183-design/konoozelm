@@ -52,8 +52,11 @@ jobs:
           # or a volume, and ignore scans under 20 pages.
           BOOK_COMPLETENESS: strict
           MIN_BOOK_PAGES: '20'
-          # Ceiling for one run; the cursor carries the rest into the next slot.
-          MAX_BOOKS_PER_RUN: ${{ vars.MAX_BOOKS_PER_RUN || '60' }}
+          # Safety ceiling only: 84 sections at 3 books is 252, and GitHub fires
+          # about two of the six slots a day. A lower cap left most sections
+          # untouched, so one run now covers the whole list and the job timeout
+          # is the real bound; the cursor still carries an interrupted sweep.
+          MAX_BOOKS_PER_RUN: ${{ vars.MAX_BOOKS_PER_RUN || '900' }}
         run: >-
           pnpm exec tsx scripts/auto-add-books.ts --once
           ${{ github.event_name != 'workflow_dispatch' && '--skip-if-ran-today' || '' }}
