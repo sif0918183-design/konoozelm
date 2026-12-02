@@ -5,9 +5,11 @@ name: Auto add books
 # exits immediately and nothing is written to the library.
 on:
   schedule:
-    # Six slots a day: GitHub's scheduler can delay or drop a slot, and the
-    # script skips any slot that follows a completed sweep on the same UTC day.
-    - cron: '15 3,7,11,15,19,23 * * *'
+    # Every two hours, twelve slots a day. Runs are deliberately short (sixty
+    # books): Cloudflare starts answering 503 to a runner that has been posting
+    # for over half an hour, and a fresh slot usually lands on a fresh address.
+    # The cursor makes each slot continue where the last one stopped.
+    - cron: '20 */2 * * *'
   repository_dispatch:
     types: [daily-sweep]
   workflow_dispatch:
@@ -52,11 +54,13 @@ jobs:
           # or a volume, and ignore scans under 20 pages.
           BOOK_COMPLETENESS: strict
           MIN_BOOK_PAGES: '20'
-          # Safety ceiling only: 84 sections at 3 books is 252, and GitHub fires
-          # about two of the six slots a day. A lower cap left most sections
-          # untouched, so one run now covers the whole list and the job timeout
-          # is the real bound; the cursor still carries an interrupted sweep.
-          MAX_BOOKS_PER_RUN: ${{ vars.MAX_BOOKS_PER_RUN || '900' }}
+          # Twenty-one books a run (84 sections at 3) spread over twelve slots is
+          # the daily target, and a run this short finishes before Cloudflare
+          # starts answering 503 to the runner's address.
+          MAX_BOOKS_PER_RUN: ${{ vars.MAX_BOOKS_PER_RUN || '21' }}
+          # Fewer rows per search means less CPU inside the Worker, which is what
+          # the 503s are: Cloudflare killing a request that ran too long.
+          SUGGEST_ROWS: ${{ vars.SUGGEST_ROWS || '40' }}
         run: >-
           pnpm exec tsx scripts/auto-add-books.ts --once
           ${{ github.event_name != 'workflow_dispatch' && '--skip-if-ran-today' || '' }}

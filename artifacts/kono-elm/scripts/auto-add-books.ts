@@ -413,9 +413,9 @@ async function request<T>(
       if (!response.ok) {
         const retryable = response.status === 429 || response.status >= 500;
         if (retryable && attempt < 5) {
-          // 1102 (CPU limit) is intermittent: a retry usually lands on a warm
-          // isolate that serves the same request in a few milliseconds.
-          const waitMs = 2000 * 2 ** (attempt - 1);
+          // A 503 is Cloudflare killing the request, either for CPU or for the
+          // runner's address: minutes, not seconds, are what clears it.
+          const waitMs = response.status === 503 ? 30000 * attempt : 2000 * 2 ** (attempt - 1);
           log(`  ! HTTP ${response.status} on ${pathname}, retrying in ${waitMs}ms`);
           await new Promise((resolve) => setTimeout(resolve, waitMs));
           continue;
