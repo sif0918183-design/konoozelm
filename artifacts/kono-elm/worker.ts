@@ -85,6 +85,13 @@ async function tick(env: Env, force = false): Promise<string> {
   if (!row) return 'no automation settings row';
   if (!row.enabled) return 'automation is off in the dashboard';
 
+  // The script enforces a 110-minute gap itself, so a tick inside that window
+  // would only start a run that exits straight away.
+  const lastRunMs = row.last_run_at ? Date.parse(row.last_run_at) : NaN;
+  if (!force && Number.isFinite(lastRunMs) && Date.now() - lastRunMs < 100 * 60 * 1000) {
+    return `last run finished ${Math.round((Date.now() - lastRunMs) / 60000)} min ago; waiting`;
+  }
+
   const handledToday =
     row.last_run_at &&
     String(row.last_run_at).slice(0, 10) === utcDay() &&
