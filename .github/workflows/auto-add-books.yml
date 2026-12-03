@@ -5,11 +5,10 @@ name: Auto add books
 # exits immediately and nothing is written to the library.
 on:
   schedule:
-    # Every two hours, twelve slots a day. Runs are deliberately short (sixty
-    # books): Cloudflare starts answering 503 to a runner that has been posting
-    # for over half an hour, and a fresh slot usually lands on a fresh address.
-    # The cursor makes each slot continue where the last one stopped.
-    - cron: '20 */2 * * *'
+    # GitHub drops most slots on a quiet repository, so ask often and let the
+    # script enforce the cadence: it exits when the last run finished under 110
+    # minutes ago. Twenty-one books a run, roughly once every two hours.
+    - cron: '*/15 * * * *'
   repository_dispatch:
     types: [daily-sweep]
   workflow_dispatch:

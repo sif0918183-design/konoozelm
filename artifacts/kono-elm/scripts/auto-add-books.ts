@@ -236,7 +236,7 @@ async function fetchRemoteSettings(): Promise<RemoteSettings | null> {
  * The dashboard switch is authoritative: when it is off the run does nothing,
  * and when it is turned off mid-run the next check aborts the sweep.
  */
-async function applyRemoteSettings(): Promise<'ok' | 'disabled' | 'already-ran'> {
+async function applyRemoteSettings(): Promise<'ok' | 'disabled' | 'already-ran' | 'too-soon'> {
   if (process.env.SKIP_DASHBOARD_SWITCH === 'true') {
     log('Dashboard switch check skipped (SKIP_DASHBOARD_SWITCH=true)');
     return 'ok';
@@ -271,6 +271,22 @@ async function applyRemoteSettings(): Promise<'ok' | 'disabled' | 'already-ran'>
       settings.lastRunAt.slice(0, 10) === dayKey() && settings.lastRunStatus === 'completed') {
     log(`A sweep already completed today (${settings.lastRunAt}); skipping this slot`);
     return 'already-ran';
+  }
+
+  // Triggers are deliberately cheap and frequent: GitHub fires a fifteen-minute
+  // cron about a third of the time and the Worker cron adds its own, so a run
+  // has to be able to say "the last one just finished". Otherwise every extra
+  // trigger would add another three books to every section.
+  const minGapMinutes = int(options.get('min-gap-minutes') ?? process.env.MIN_RUN_GAP_MINUTES, 110);
+  if (!config.dryRun && !flags.has('--force') && settings.lastRunAt) {
+    const elapsedMs = Date.now() - Date.parse(settings.lastRunAt);
+    if (Number.isFinite(elapsedMs) && elapsedMs >= 0 && elapsedMs < minGapMinutes * 60000) {
+      log(
+        `The last run finished ${Math.round(elapsedMs / 60000)} minute(s) ago; ` +
+          `waiting out the ${minGapMinutes}-minute gap before the next one`
+      );
+      return 'too-soon';
+    }
   }
 
   if (!config.booksPerSectionFromEnv) {
