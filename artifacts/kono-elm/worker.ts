@@ -38,6 +38,7 @@ interface Env {
 const REPO = 'sif0918183-design/konoozelm';
 const DISPATCH_KEY = 'automation:last-dispatch';
 const TICK_KEY = 'automation:last-tick';
+const ERROR_KEY = 'automation:last-error';
 const DISPATCH_COOLDOWN_MS = 45 * 60 * 1000;
 
 function log(message: string): void {
@@ -95,8 +96,17 @@ async function tick(env: Env, force = false): Promise<string> {
     return `a sweep was dispatched at ${lastDispatch}; waiting for it to finish`;
   }
 
-  await dispatchSweep(env);
-  return 'dispatched daily-sweep';
+  try {
+    await dispatchSweep(env);
+    await env.NEXT_INC_CACHE_KV.delete(ERROR_KEY);
+    return 'dispatched daily-sweep';
+  } catch (error: any) {
+    // A dead token here is silent otherwise: the dashboard only shows the last
+    // run, and a run that never starts leaves the previous one in place.
+    const message = String(error?.message || error).slice(0, 300);
+    await env.NEXT_INC_CACHE_KV.put(ERROR_KEY, `${new Date().toISOString()} ${message}`).catch(() => undefined);
+    throw error;
+  }
 }
 
 /**
@@ -116,8 +126,11 @@ async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): 
   if (url.pathname === '/__cron/status') {
     const lastTick = (await env.NEXT_INC_CACHE_KV.get(TICK_KEY)) || 'never';
     const lastDispatch = (await env.NEXT_INC_CACHE_KV.get(DISPATCH_KEY)) || 'never';
+    const lastError = (await env.NEXT_INC_CACHE_KV.get(ERROR_KEY)) || 'none';
     const row = await settings(env).catch((error: any) => ({ error: String(error?.message || error) }));
-    return new Response(`last tick: ${lastTick}\nlast dispatch: ${lastDispatch}\nsettings: ${JSON.stringify(row)}`, {
+    return new Response(
+      `last tick: ${lastTick}\nlast dispatch: ${lastDispatch}\nlast error: ${lastError}\nsettings: ${JSON.stringify(row)}`,
+      {
       headers: { 'content-type': 'text/plain' }
     });
   }
