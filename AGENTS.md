@@ -152,6 +152,24 @@ answering 429. R2 allows a million writes a month.
 - Each deploy changes the build id in the cache key, so the first visit to every
   page after a deploy is a re-render. That is fine on R2, it was not on KV.
 
+## Deploying the worker
+
+```bash
+cd artifacts/kono-elm
+pnpm run build:worker   # writes .open-next/worker.js
+npx wrangler deploy     # wrangler.jsonc: main=worker.ts, R2, KV, cron trigger
+```
+
+`wrangler.jsonc` is the only config that carries the bindings and the cron
+trigger. A deploy made any other way (uploading `.open-next/worker.js` on its
+own, or with a stale local config) produces a worker with no
+`NEXT_INC_CACHE_R2_BUCKET`, no `NEXT_INC_CACHE_KV` and no `/__cron` route. Every
+page then re-renders on each request, CPU climbs until Cloudflare answers 503,
+and the cron stops dispatching without saying so. After a deploy, check that the
+version lists both cache bindings and that
+`https://hudalibrary.com/__cron/status?token=<CRON_DEBUG_TOKEN>` returns text
+rather than the Next 404 page.
+
 ## Database
 
 - `scripts/automation_settings.sql` creates the dashboard switch table
