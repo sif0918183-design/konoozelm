@@ -30,10 +30,13 @@ interface Env {
   SITE_URL: string;
   GITHUB_DISPATCH_TOKEN?: string;
   CRON_DEBUG_TOKEN?: string;
+  AUTOMATION_TRIGGER_KEY?: string;
 }
 
 const REPO = 'sif0918183-design/konoozelm';
 const DISPATCH_KEY = 'automation:last-dispatch';
+const ERROR_KEY = 'automation:last-error';
+const MIN_GAP_MS = 100 * 60 * 1000;
 const TICK_KEY = 'automation:last-tick';
 const DISPATCH_COOLDOWN_MS = 45 * 60 * 1000;
 
@@ -54,6 +57,24 @@ async function settings(env: Env): Promise<any | null> {
 }
 
 async function dispatchSweep(env: Env): Promise<void> {
+  // The site Worker holds the GitHub token, so the token lives in one place and
+  // rotating it means touching one secret. Direct dispatch stays as a fallback
+  // for the window where a deploy has not published the route yet.
+  if (env.AUTOMATION_TRIGGER_KEY) {
+    const viaSite = await fetch(`${env.SITE_URL}/api/automation/dispatch`, {
+      method: 'POST',
+      headers: { 'x-automation-key': env.AUTOMATION_TRIGGER_KEY }
+    });
+    if (viaSite.ok) {
+      await env.CRON_KV.put(DISPATCH_KEY, new Date().toISOString());
+      return;
+    }
+    log(`site dispatch answered ${viaSite.status}; ${env.GITHUB_DISPATCH_TOKEN ? 'falling back to GitHub' : 'giving up'}`);
+    if (!env.GITHUB_DISPATCH_TOKEN) {
+      throw new Error(`site dispatch failed: ${viaSite.status} ${await viaSite.text()}`);
+    }
+  }
+
   const response = await fetch(`https://api.github.com/repos/${REPO}/dispatches`, {
     method: 'POST',
     headers: {
@@ -70,7 +91,9 @@ async function dispatchSweep(env: Env): Promise<void> {
 }
 
 async function tick(env: Env, force = false): Promise<string> {
-  if (!env.GITHUB_DISPATCH_TOKEN) return 'GITHUB_DISPATCH_TOKEN is missing';
+  if (!env.AUTOMATION_TRIGGER_KEY && !env.GITHUB_DISPATCH_TOKEN) {
+    return 'no way to dispatch: set AUTOMATION_TRIGGER_KEY or GITHUB_DISPATCH_TOKEN';
+  }
 
   const row = await settings(env);
   if (!row) return 'no automation settings row';
@@ -82,13 +105,27 @@ async function tick(env: Env, force = false): Promise<string> {
     (row.lastRunStatus === 'completed' || row.lastRunStatus === 'disabled');
   if (!force && handledToday) return `already handled today at ${row.lastRunAt} (${row.lastRunStatus})`;
 
+  // The sweep enforces the same window itself, so a tick inside it would only
+  // start a run that exits straight away.
+  const lastRunMs = row.lastRunAt ? Date.parse(row.lastRunAt) : NaN;
+  if (!force && Number.isFinite(lastRunMs) && Date.now() - lastRunMs < MIN_GAP_MS) {
+    return `last run finished ${Math.round((Date.now() - lastRunMs) / 60000)} min ago; waiting`;
+  }
+
   const lastDispatch = await env.CRON_KV.get(DISPATCH_KEY);
   if (lastDispatch && Date.now() - Date.parse(lastDispatch) < DISPATCH_COOLDOWN_MS) {
     return `a sweep was dispatched at ${lastDispatch}; waiting for it to finish`;
   }
 
-  await dispatchSweep(env);
-  return 'dispatched daily-sweep';
+  try {
+    await dispatchSweep(env);
+    await env.CRON_KV.put(ERROR_KEY, '');
+    return 'dispatched daily-sweep';
+  } catch (error: any) {
+    const message = String(error?.message || error).slice(0, 300);
+    await env.CRON_KV.put(ERROR_KEY, `${new Date().toISOString()} ${message}`).catch(() => undefined);
+    throw error;
+  }
 }
 
 /**
@@ -106,8 +143,11 @@ async function fetchHandler(request: Request, env: Env): Promise<Response> {
   if (url.pathname === '/status') {
     const lastTick = (await env.CRON_KV.get(TICK_KEY)) || 'never';
     const lastDispatch = (await env.CRON_KV.get(DISPATCH_KEY)) || 'never';
+    const lastError = (await env.CRON_KV.get(ERROR_KEY)) || 'none';
     const row = await settings(env).catch((error: any) => ({ error: String(error?.message || error) }));
-    return new Response(`last tick: ${lastTick}\nlast dispatch: ${lastDispatch}\nsettings: ${JSON.stringify(row)}`, {
+    return new Response(
+      `last tick: ${lastTick}\nlast dispatch: ${lastDispatch}\nlast error: ${lastError}\nsettings: ${JSON.stringify(row)}`,
+      {
       headers: { 'content-type': 'text/plain' }
     });
   }
