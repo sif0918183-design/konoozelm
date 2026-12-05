@@ -151,6 +151,12 @@ answering 429. R2 allows a million writes a month.
   the page windows alone (30 min for home and sections, 1 day for books).
 - Each deploy changes the build id in the cache key, so the first visit to every
   page after a deploy is a re-render. That is fine on R2, it was not on KV.
+- Nothing in the framework deletes the previous build's tree, so storage grows by
+  a gigabyte or two per deploy. `artifacts/konoozelm-cron` prunes it every two
+  hours: it keeps the newest `incremental-cache/<buildId>/` and anything written
+  in the last thirty minutes, and deletes the rest (LIST is a Class A operation,
+  DELETE is free). Storage sat at 4.7 GB with eight build trees before this
+  existed; 1.8 GB after. `/prune?token=<CRON_DEBUG_TOKEN>` runs it by hand.
 
 ## Deploying the worker
 

@@ -27,6 +27,7 @@ interface ScheduledController {
 
 interface Env {
   CRON_KV: WorkerKV;
+  CACHE_BUCKET?: any;
   SITE_URL: string;
   GITHUB_DISPATCH_TOKEN?: string;
   CRON_DEBUG_TOKEN?: string;
@@ -37,6 +38,11 @@ const REPO = 'sif0918183-design/konoozelm';
 const DISPATCH_KEY = 'automation:last-dispatch';
 const ERROR_KEY = 'automation:last-error';
 const MIN_GAP_MS = 100 * 60 * 1000;
+const PRUNE_KEY = 'cache:last-prune';
+const PRUNE_EVERY_MS = 2 * 60 * 60 * 1000;
+const STALE_BUILD_MS = 30 * 60 * 1000;
+const PRUNE_BATCH = 900;
+const PRUNE_LIMIT = 60000;
 const TICK_KEY = 'automation:last-tick';
 const DISPATCH_COOLDOWN_MS = 45 * 60 * 1000;
 
@@ -134,7 +140,7 @@ async function tick(env: Env, force = false): Promise<string> {
  */
 async function fetchHandler(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
-  const allowed = url.pathname === '/status' || url.pathname === '/run';
+  const allowed = url.pathname === '/status' || url.pathname === '/run' || url.pathname === '/prune';
 
   if (!allowed || !env.CRON_DEBUG_TOKEN || url.searchParams.get('token') !== env.CRON_DEBUG_TOKEN) {
     return new Response('not found', { status: 404 });
@@ -152,15 +158,86 @@ async function fetchHandler(request: Request, env: Env): Promise<Response> {
     });
   }
 
+  if (url.pathname === '/prune') {
+    const pruned = await pruneCache(env).catch((error: any) => `prune failed: ${error?.message || error}`);
+    await env.CRON_KV.put(PRUNE_KEY, new Date().toISOString());
+    return new Response(pruned, { headers: { 'content-type': 'text/plain' } });
+  }
+
   const result = await tick(env, url.searchParams.get('force') === '1').catch(
     (error: any) => `tick failed: ${error?.message || error}`
   );
   return new Response(result, { headers: { 'content-type': 'text/plain' } });
 }
 
+/**
+ * Every deploy writes a fresh `incremental-cache/<buildId>/` tree and the old
+ * one is never read again, but nothing removes it. Left alone the bucket grows
+ * by a gigabyte or two per deploy, which is what pushed storage towards the
+ * free-tier limit. Keep the newest build and anything still being written to in
+ * the last hour, drop the rest. R2 charges for LIST but not for DELETE.
+ */
+async function pruneCache(env: Env): Promise<string> {
+  const bucket = env.CACHE_BUCKET;
+  if (!bucket) return 'no cache bucket bound';
+
+  const groups = new Map<string, { newest: number; keys: string[] }>();
+  let cursor: string | undefined;
+  let pages = 0;
+
+  do {
+    const page: any = await bucket.list({ prefix: 'incremental-cache/', cursor, limit: 1000 });
+    const objects = page.objects || [];
+    for (let i = 0; i < objects.length; i++) {
+      const object = objects[i];
+      const id = object.key.split('/')[1];
+      if (!id) continue;
+      let group = groups.get(id);
+      if (!group) {
+        group = { newest: 0, keys: [] };
+        groups.set(id, group);
+      }
+      const uploaded = new Date(object.uploaded).getTime();
+      if (uploaded > group.newest) group.newest = uploaded;
+      group.keys.push(object.key);
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+    pages++;
+  } while (cursor && pages < 400);
+
+  const builds = Array.from(groups.entries()).sort((a, b) => b[1].newest - a[1].newest);
+  const cutoff = Date.now() - STALE_BUILD_MS;
+  let deleted = 0;
+  let kept = 0;
+
+  for (let i = 0; i < builds.length; i++) {
+    const group = builds[i][1];
+    if (i === 0 || group.newest > cutoff) {
+      kept++;
+      continue;
+    }
+    for (let j = 0; j < group.keys.length && deleted < PRUNE_LIMIT; j += PRUNE_BATCH) {
+      const batch = group.keys.slice(j, j + PRUNE_BATCH);
+      await bucket.delete(batch);
+      deleted += batch.length;
+    }
+  }
+
+  return `kept ${kept} build(s), deleted ${deleted} object(s) from ${builds.length - kept}`;
+}
+
 async function scheduledHandler(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
   ctx.waitUntil(
     env.CRON_KV.put(TICK_KEY, `${new Date().toISOString()} cron=${event.cron}`).catch(() => undefined)
+  );
+  ctx.waitUntil(
+    (async () => {
+      const last = await env.CRON_KV.get(PRUNE_KEY);
+      if (last && Date.now() - Date.parse(last) < PRUNE_EVERY_MS) return;
+      const result = await pruneCache(env);
+      await env.CRON_KV.put(PRUNE_KEY, new Date().toISOString());
+      log(`prune: ${result}`);
+    })().catch((error: any) => log(`prune failed: ${error?.message || error}`))
   );
   ctx.waitUntil(
     tick(env)
