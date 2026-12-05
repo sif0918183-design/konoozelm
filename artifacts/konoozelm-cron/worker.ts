@@ -44,7 +44,9 @@ const STALE_BUILD_MS = 30 * 60 * 1000;
 const PRUNE_BATCH = 900;
 const PRUNE_LIMIT = 60000;
 const TICK_KEY = 'automation:last-tick';
-const DISPATCH_COOLDOWN_MS = 45 * 60 * 1000;
+// The sweep enforces the same window and exits straight away when a run is too
+// recent, so dispatch no faster than the sweep itself accepts.
+const DISPATCH_COOLDOWN_MS = 110 * 60 * 1000;
 
 function log(message: string): void {
   console.log(`[automation-cron] ${message}`);
