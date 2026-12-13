@@ -15,7 +15,8 @@
     }
   ],
   "vars": {
-    "SITE_URL": "https://hudalibrary.com"
+    "SITE_URL": "https://hudalibrary.com",
+    "GAP_MINUTES": "1800"
   },
   "r2_buckets": [
     {

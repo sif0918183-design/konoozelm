@@ -158,6 +158,22 @@ answering 429. R2 allows a million writes a month.
   DELETE is free). Storage sat at 4.7 GB with eight build trees before this
   existed; 1.8 GB after. `/prune?token=<CRON_DEBUG_TOKEN>` runs it by hand.
 
+## Actions minutes budget
+
+The sweep is the only thing here that costs CI minutes: 21 books take about
+twelve minutes including checkout and install, and a tick costs at least one
+billed minute even when it exits early. The account gets 2,000 minutes a month,
+and twelve runs a day is roughly 4,300 of them.
+
+- `GAP_MINUTES` in `artifacts/konoozelm-cron/wrangler.jsonc` is the cadence:
+  1800 is one run per 30 hours, 600 is 2.4 a day, 360 is four a day.
+- The workflow's first step reads `/api/automation/state` with curl before it
+  installs anything, so an early tick costs seconds instead of minutes.
+- `timeout-minutes` is 60. It was 350, which let one stuck run eat a month.
+- Standard runners bill nothing for a public repository. That is the only way to
+  keep twelve runs a day for free; the tracked files hold no credentials beyond
+  the Supabase anon key, which every browser already receives.
+
 ## Deploying the worker
 
 ```bash

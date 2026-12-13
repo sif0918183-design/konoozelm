@@ -32,21 +32,24 @@ interface Env {
   GITHUB_DISPATCH_TOKEN?: string;
   CRON_DEBUG_TOKEN?: string;
   AUTOMATION_TRIGGER_KEY?: string;
+  /** Minutes to leave between sweeps. Actions minutes are the budget. */
+  GAP_MINUTES?: string;
 }
 
 const REPO = 'sif0918183-design/konoozelm';
 const DISPATCH_KEY = 'automation:last-dispatch';
 const ERROR_KEY = 'automation:last-error';
-const MIN_GAP_MS = 100 * 60 * 1000;
+const DEFAULT_GAP_MINUTES = 110;
 const PRUNE_KEY = 'cache:last-prune';
 const PRUNE_EVERY_MS = 2 * 60 * 60 * 1000;
 const STALE_BUILD_MS = 30 * 60 * 1000;
 const PRUNE_BATCH = 900;
 const PRUNE_LIMIT = 60000;
 const TICK_KEY = 'automation:last-tick';
-// The sweep enforces the same window and exits straight away when a run is too
-// recent, so dispatch no faster than the sweep itself accepts.
-const DISPATCH_COOLDOWN_MS = 110 * 60 * 1000;
+function gapMs(env: Env): number {
+  const minutes = Number(env.GAP_MINUTES);
+  return (Number.isFinite(minutes) && minutes > 0 ? minutes : DEFAULT_GAP_MINUTES) * 60 * 1000;
+}
 
 function log(message: string): void {
   console.log(`[automation-cron] ${message}`);
@@ -116,12 +119,12 @@ async function tick(env: Env, force = false): Promise<string> {
   // The sweep enforces the same window itself, so a tick inside it would only
   // start a run that exits straight away.
   const lastRunMs = row.lastRunAt ? Date.parse(row.lastRunAt) : NaN;
-  if (!force && Number.isFinite(lastRunMs) && Date.now() - lastRunMs < MIN_GAP_MS) {
+  if (!force && Number.isFinite(lastRunMs) && Date.now() - lastRunMs < gapMs(env)) {
     return `last run finished ${Math.round((Date.now() - lastRunMs) / 60000)} min ago; waiting`;
   }
 
   const lastDispatch = await env.CRON_KV.get(DISPATCH_KEY);
-  if (lastDispatch && Date.now() - Date.parse(lastDispatch) < DISPATCH_COOLDOWN_MS) {
+  if (lastDispatch && Date.now() - Date.parse(lastDispatch) < gapMs(env)) {
     return `a sweep was dispatched at ${lastDispatch}; waiting for it to finish`;
   }
 
