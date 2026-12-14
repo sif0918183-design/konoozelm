@@ -7,16 +7,12 @@
  * invalid/unknown errors), so a rate-limited key is skipped instead of retried
  * in a tight loop and the three quotas are used in turn.
  *
- * `GROQ_API_KEYS="k1,k2,k3"` overrides the list at runtime: useful to rotate
- * keys without a deploy, and required by the tests so they never touch the
- * production keys.
+ * The keys are Worker secrets, never source: `GROQ_API_KEY_1` through
+ * `GROQ_API_KEY_3`, or `GROQ_API_KEYS="k1,k2,k3"` for a one-line rotation and
+ * for the tests, which must never touch the production keys.
  */
 
-const DEFAULT_GROQ_API_KEYS = [
-  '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',
-  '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',
-  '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'
-];
+const NUMBERED_SECRETS = ['GROQ_API_KEY_1', 'GROQ_API_KEY_2', 'GROQ_API_KEY_3'];
 
 const KEY_PREFIX = 'gsk_';
 const MIN_REDACTABLE_LENGTH = 4;
@@ -26,11 +22,18 @@ let activeIndex = 0;
 
 export function getGroqKeys(): string[] {
   const override = process.env.GROQ_API_KEYS;
-  const keys = (override ? override.split(',') : DEFAULT_GROQ_API_KEYS)
-    .map((key) => key.trim())
-    .filter(Boolean);
+  if (override) {
+    return override
+      .split(',')
+      .map((key) => key.trim())
+      .filter(Boolean);
+  }
 
-  return keys;
+  const numbered = NUMBERED_SECRETS.map((name) => (process.env[name] || '').trim()).filter(Boolean);
+  if (numbered.length > 0) return numbered;
+
+  const single = (process.env.GROQ_API_KEY || '').trim();
+  return single ? [single] : [];
 }
 
 export function groqKeyCount(): number {
@@ -57,7 +60,7 @@ export interface GroqKeyLease {
 export function acquireGroqKey(now = Date.now()): GroqKeyLease {
   const keys = getGroqKeys();
   if (keys.length === 0) {
-    throw new Error('No Groq API keys are configured (set GROQ_API_KEYS or the built-in list)');
+    throw new Error('No Groq API keys are configured (set the GROQ_API_KEY_1..3 secrets)');
   }
 
   if (activeIndex >= keys.length) activeIndex = 0;

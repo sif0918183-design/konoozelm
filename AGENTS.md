@@ -54,16 +54,19 @@ use `.forEach` or `Array.from`. `scripts/*.ts` compile as CJS: no top-level
 
 ## Groq keys (`src/lib/groq-keys.ts`)
 
-Three production keys are defined in code (the `GROQ_API_KEY` secret is no
-longer read). Requests use the active key; a failing key is parked for a
-cooldown and the next key takes over, wrapping back to the first after the last
-(`key 1 → 2 → 3 → 1`). 429 uses the TPM delay reported by Groq, 401/403 parks the
-key for an hour, other errors for 15s. When every key is cooling down longer
-than `GROQ_MAX_COOLDOWN_WAIT_MS` (60s) the call gives up and the OpenAI /
-fallback path takes over.
+The three production keys are Worker secrets: `GROQ_API_KEY_1`,
+`GROQ_API_KEY_2`, `GROQ_API_KEY_3`. Nothing key-shaped belongs in the source;
+the values were once hard-coded here and that copy is in the git history, so
+those three keys must stay revoked in the Groq console. Requests use the active
+key; a failing key is parked for a cooldown and the next key takes over, wrapping
+back to the first after the last (`key 1 → 2 → 3 → 1`). 429 uses the TPM delay
+reported by Groq, 401/403 parks the key for an hour, other errors for 15s. When
+every key is cooling down longer than `GROQ_MAX_COOLDOWN_WAIT_MS` (60s) the call
+gives up and the OpenAI / fallback path takes over.
 
-- `GROQ_API_KEYS="k1,k2,k3"` overrides the built-in list at runtime (tests set
-  it so they never touch the real keys).
+- `GROQ_API_KEYS="k1,k2,k3"` overrides the numbered secrets at runtime (tests set
+  it so they never touch the real keys). `GROQ_API_KEY` alone still works as a
+  fallback.
 - `redactGroqKeys()` strips key material from logs/errors; logs name the index
   (`key 2/3`) only.
 

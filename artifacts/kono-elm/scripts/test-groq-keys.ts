@@ -102,11 +102,28 @@ async function main() {
   const server = await startServer();
   process.env.GROQ_API_URL = `${server.url}/v1/chat/completions`;
 
-  // --- 0. the built-in pool ------------------------------------------------
+  // --- 0. the pool comes from the environment, never from the source -------
   delete process.env.GROQ_API_KEYS;
-  const builtIn = getGroqKeys();
-  check('the built-in pool holds three keys', builtIn.length, 3);
-  check('every built-in key is a Groq key', builtIn.every((key) => key.startsWith('gsk_')), true);
+  delete process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY_1;
+  delete process.env.GROQ_API_KEY_2;
+  delete process.env.GROQ_API_KEY_3;
+  check('no secrets means an empty pool', getGroqKeys().length, 0);
+
+  process.env.GROQ_API_KEY_1 = 'gsk_one';
+  process.env.GROQ_API_KEY_3 = 'gsk_three';
+  check('numbered secrets are read in order', getGroqKeys().join(','), 'gsk_one,gsk_three');
+
+  process.env.GROQ_API_KEY = 'gsk_legacy';
+  check('numbered secrets win over the single one', getGroqKeys().join(','), 'gsk_one,gsk_three');
+
+  delete process.env.GROQ_API_KEY_1;
+  delete process.env.GROQ_API_KEY_3;
+  check('the single secret is the fallback', getGroqKeys().join(','), 'gsk_legacy');
+
+  delete process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEYS = 'k1,k2';
+  check('the comma list wins over everything', getGroqKeys().join(','), 'k1,k2');
 
   // --- 1. first key fails → second key takes over ---------------------------
   reset('key-one,key-two,key-three');
