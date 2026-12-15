@@ -168,8 +168,11 @@ twelve minutes including checkout and install, and a tick costs at least one
 billed minute even when it exits early. The account gets 2,000 minutes a month,
 and twelve runs a day is roughly 4,300 of them.
 
-- `GAP_MINUTES` in `artifacts/konoozelm-cron/wrangler.jsonc` is the cadence:
-  1800 is one run per 30 hours, 600 is 2.4 a day, 360 is four a day.
+- `GAP_MINUTES` in `artifacts/konoozelm-cron/wrangler.jsonc` is the cadence and
+  the only schedule: 1440 is one run a day, 600 is 2.4 a day, 360 is four a day.
+  The site worker carries no cron trigger on purpose; two dispatchers with two
+  gaps meant a dispatch every two hours that the workflow gate then threw away,
+  one billed minute at a time.
 - The workflow's first step reads `/api/automation/state` with curl before it
   installs anything, so an early tick costs seconds instead of minutes.
 - `timeout-minutes` is 60. It was 350, which let one stuck run eat a month.

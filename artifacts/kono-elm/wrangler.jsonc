@@ -22,9 +22,6 @@
       "id": "3d996c07e431482ba25e55ef01ad3926"
     }
   ],
-  "triggers": {
-    "crons": ["20 */2 * * *"]
-  },
   "vars": {
     "NEXT_PUBLIC_SUPABASE_URL": "https://ngguypbttfbgragcldxo.supabase.co",
     "AUTOMATION_BASE_URL": "https://konoozelm-huda.mosabkry.workers.dev"
