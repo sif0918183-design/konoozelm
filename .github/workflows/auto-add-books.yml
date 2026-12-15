@@ -40,6 +40,7 @@ jobs:
         id: gate
         env:
           GAP_MINUTES: ${{ vars.SWEEP_GAP_MINUTES || '1440' }}
+          FORCED: ${{ github.event.client_payload.force == true }}
         run: |
           # curl, not urllib: Cloudflare answers 403 to the Python user agent.
           curl -sS -m 20 -A 'konoozelm-actions-gate' -H 'accept: application/json' \
@@ -48,14 +49,18 @@ jobs:
           import json, os
           from datetime import datetime, timezone
 
-          gap = int(os.environ.get('GAP_MINUTES') or 600)
+          forced = os.environ.get('FORCED') == 'true'
+          gap = int(os.environ.get('GAP_MINUTES') or 1440)
           try:
               with open('/tmp/state.json') as handle:
                   state = json.load(handle)
           except Exception:
               state = None
 
-          if state is None:
+          if forced:
+              print('forced dispatch')
+              due = True
+          elif state is None:
               due = True
           elif not state.get('enabled'):
               print('automation is off in the dashboard')

@@ -62,7 +62,7 @@ async function settings(env: Env): Promise<any | null> {
   return Array.isArray(rows) ? rows[0] || null : null;
 }
 
-async function dispatchSweep(env: Env): Promise<void> {
+async function dispatchSweep(env: Env, force = false): Promise<void> {
   const response = await fetch(`https://api.github.com/repos/${REPO}/dispatches`, {
     method: 'POST',
     headers: {
@@ -71,7 +71,9 @@ async function dispatchSweep(env: Env): Promise<void> {
       'user-agent': 'konoozelm-cron',
       'content-type': 'application/json'
     },
-    body: JSON.stringify({ event_type: 'daily-sweep' })
+    // A forced dispatch carries the flag through to the workflow, which would
+    // otherwise turn it away at its own gate.
+    body: JSON.stringify({ event_type: 'daily-sweep', client_payload: { force } })
   });
 
   if (!response.ok) throw new Error(`dispatch failed: ${response.status} ${await response.text()}`);
@@ -104,7 +106,7 @@ async function tick(env: Env, force = false): Promise<string> {
   }
 
   try {
-    await dispatchSweep(env);
+    await dispatchSweep(env, force);
     await env.NEXT_INC_CACHE_KV.delete(ERROR_KEY);
     return 'dispatched daily-sweep';
   } catch (error: any) {
