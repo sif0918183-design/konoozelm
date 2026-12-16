@@ -39,7 +39,7 @@ jobs:
       - name: Is a sweep due?
         id: gate
         env:
-          GAP_MINUTES: ${{ vars.SWEEP_GAP_MINUTES || '1440' }}
+          GAP_MINUTES: ${{ vars.SWEEP_GAP_MINUTES || '110' }}
           FORCED: ${{ github.event.client_payload.force == true }}
         run: |
           # curl, not urllib: Cloudflare answers 403 to the Python user agent.
@@ -50,7 +50,7 @@ jobs:
           from datetime import datetime, timezone
 
           forced = os.environ.get('FORCED') == 'true'
-          gap = int(os.environ.get('GAP_MINUTES') or 1440)
+          gap = int(os.environ.get('GAP_MINUTES') or 110)
           try:
               with open('/tmp/state.json') as handle:
                   state = json.load(handle)
