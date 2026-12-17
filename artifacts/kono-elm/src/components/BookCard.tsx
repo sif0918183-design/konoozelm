@@ -34,7 +34,10 @@ export default function BookCard({ book, lang = 'ar', initialFiles, initialSeoSl
   // screen and 320 px covers a retina one; the 160 px thumbnail this replaced
   // was upscaled to nearly three times its size and looked soft.
   const coverSrc = (book.coverImage || `/thumb/${book.identifier}`).split('?')[0];
-  const sizedCover = (width: number) => (coverSrc.startsWith('/thumb/') ? `${coverSrc}?w=${width}` : coverSrc);
+  const thumbSrc = coverSrc.startsWith('/cover/')
+    ? `/thumb/${coverSrc.slice('/cover/'.length)}`
+    : coverSrc;
+  const sizedCover = (width: number) => (thumbSrc.startsWith('/thumb/') ? `${thumbSrc}?w=${width}` : thumbSrc);
   const [showPartsDialog, setShowPartsDialog] = useState(false);
   const [dialogMode, setDialogMode] = useState<'read' | 'download'>('read');
   const [showDownloadModal, setShowDownloadModal] = useState(false);

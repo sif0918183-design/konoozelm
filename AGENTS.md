@@ -334,3 +334,10 @@ and looked soft. Card covers cost 8 KB then, 18-35 KB now; the section page stil
 scores 83 on mobile Lighthouse with TBT 0 ms. The first two cards of every grid
 load eagerly (`eager` prop) so the cover that becomes the LCP element is not
 deferred behind the lazy loader.
+
+The fallback chain must follow the requested width. It used to fall straight to
+the 319 px derivative, so a 640 or 800 px request still delivered a 319 px image
+whenever IIIF had nothing for the item - invisible in the markup, obvious on
+screen. Items that only carry a PDF (no page derivatives) have no real cover at
+all; archive.org answers with a 320x220 PNG placeholder, which looks blurry when
+stretched into a 3:4 box.

@@ -137,7 +137,7 @@ const THUMB_PREFIX = '/thumb/';
  * detail page for 640 px: IIIF renders the exact size instead of shipping the
  * 638 px scan to every slot.
  */
-const THUMB_WIDTHS = [160, 240, 320, 400, 640];
+const THUMB_WIDTHS = [160, 240, 320, 400, 640, 800, 1200];
 
 async function imageProxy(request: Request, url: URL, ctx: ExecutionContext, thumb: boolean): Promise<Response> {
   const prefix = thumb ? THUMB_PREFIX : COVER_PREFIX;
@@ -156,11 +156,19 @@ async function imageProxy(request: Request, url: URL, ctx: ExecutionContext, thu
   if (hit) return hit;
 
   const encoded = encodeURIComponent(id);
+  // Archive.org keeps pre-rendered derivatives at 319 px and 638 px. Asking for
+  // a wide slot and then handing back the 319 px one is what made covers look
+  // soft, so the fallback list follows the requested width.
+  const derivatives = width >= 640
+    ? ['n0_w400.jpg', 'n0_w300.jpg', 'n0_thumb.jpg']
+    : width >= 400
+      ? ['n0_w400.jpg', 'n0_w300.jpg', 'n0_thumb.jpg']
+      : ['n0_w300.jpg', 'n0_thumb.jpg'];
+
   const sources = thumb
     ? [
         ...(width ? [`https://iiif.archive.org/image/iiif/2/${encoded}%2Fpage%2Fn0/full/${width},/0/default.jpg`] : []),
-        `https://archive.org/download/${encoded}/page/n0_w300.jpg`,
-        `https://archive.org/download/${encoded}/page/n0_thumb.jpg`,
+        ...derivatives.map((name) => `https://archive.org/download/${encoded}/page/${name}`),
         `https://archive.org/services/img/${encoded}`
       ]
     : [`https://archive.org/services/img/${encoded}`];

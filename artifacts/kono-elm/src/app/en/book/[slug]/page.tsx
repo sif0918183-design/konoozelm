@@ -1,7 +1,6 @@
 import { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
-import Image from 'next/image';
 import { BookOpen, User, Tag, ChevronLeft, Book as BookIcon, Sparkles, Globe, HelpCircle } from 'lucide-react';
 import { getCategories, getBookByArchiveId, getBooksByCategory, getBooksByAuthor, getBookBySlug, getBookBySuffix, getRecentBooks, saveSeoBook, saveCategory } from '@/lib/seo-data';
 import { getBookDetails, getBookFiles, getStoredBookMeta, bookFromStoredMeta } from '@/lib/archive-api';
@@ -345,14 +344,14 @@ export default async function EnglishBookPage({ params }: Props) {
             {/* Book Cover & Quick Info */}
             <aside className="md:col-span-1 space-y-6">
               <div className="aspect-[3/4] bg-gray-100 rounded-2xl overflow-hidden relative shadow-md border border-gray-100">
-                {archiveBook?.coverImage ? (
-                  <Image
-                    src={archiveBook.coverImage}
+                {finalArchiveId ? (
+                  <img
+                    src={`/thumb/${finalArchiveId}?w=800`}
                     alt={displayTitle}
-                    fill
-                    className="object-cover"
-                    sizes="(max-width: 768px) 100vw, 33vw"
-                    unoptimized
+                    loading="eager"
+                    fetchPriority="high"
+                    decoding="async"
+                    className="absolute inset-0 h-full w-full object-cover"
                   />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center bg-primary-50">
