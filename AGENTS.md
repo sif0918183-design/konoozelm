@@ -258,3 +258,18 @@ rather than the Next 404 page.
 - `public/favicon.png`, `icon.png` and `apple-icon.png` were 950 KB each; they
   were re-encoded at 64/512/180 px. Keep them small — the browser fetches the
   favicon on every cold visit.
+
+## Performance budget (hudallibrary mobile, Lighthouse)
+
+- Section pages render **60 books per page** with `?page=N`. Rendering a whole
+  section produced ~1 MB of HTML and 5,000 DOM nodes (score 44, TBT 2.2 s); the
+  paged version scores 73 with 340 ms TBT. Because the page reads `searchParams`
+  it must declare `dynamic = 'force-dynamic'` — without it Next prerenders the
+  route and the request 500s at runtime.
+- Book covers are served from `/cover/<archiveId>` (worker route, edge-cached a
+  year). archive.org is HTTP/1.1 only, so a grid of twelve covers queued six at a
+  time behind separate TLS handshakes.
+- Fonts: Tajawal 400/700/800 carries the interface, Amiri 400 for display,
+  Inter on demand. Four families and eleven preloads were 385 KB.
+- Do not re-add `icon.png` to `metadata.icons`: the manifest owns it, and listing
+  it as a favicon made every load fetch 56 KB.

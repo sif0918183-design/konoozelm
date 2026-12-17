@@ -609,6 +609,36 @@ export async function getCategoryBookSummaries(
 }
 
 /**
+ * One page of a section, plus the total so the caller can build pagination.
+ * A section can hold several hundred books, and rendering all of them made a
+ * single page almost a megabyte of HTML and five thousand DOM nodes.
+ */
+export async function getBooksByCategoryPage(
+  categorySlug: string,
+  limit: number,
+  offset: number,
+  lang: string = 'ar'
+): Promise<{ books: SeoBook[]; total: number }> {
+  if (!supabase) return { books: [], total: 0 };
+
+  const { data, error, count } = await supabase
+    .from('seo_books')
+    .select('*', { count: 'exact' })
+    .eq('category_slug', categorySlug)
+    .eq('lang', lang)
+    .order('created_at', { ascending: true })
+    .range(offset, offset + limit - 1);
+
+  if (error) {
+    console.error('[getBooksByCategoryPage] Supabase error:', error);
+    return { books: [], total: 0 };
+  }
+
+  const books = ((data || []) as any[]).map((b) => ({ ...b, archiveId: b.archive_id })) as SeoBook[];
+  return { books, total: count ?? books.length };
+}
+
+/**
  * Simplified and direct fetch for books in a category.
  * Prioritizes category_slug for absolute matching as requested.
  */

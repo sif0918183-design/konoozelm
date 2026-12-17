@@ -3,7 +3,7 @@ import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen, ChevronRight } from 'lucide-react';
-import { getCategories, getCategoryBySlug, getBooksByCategory } from '@/lib/seo-data';
+import { getCategories, getCategoryBySlug, getBooksByCategoryPage } from '@/lib/seo-data';
 import { languageAlternates } from '@/lib/alternates';
 import SearchStateCleaner from '@/components/SearchStateCleaner';
 import BookCard from '@/components/BookCard';
@@ -15,11 +15,19 @@ import { getShortSlug } from '@/lib/slug-utils';
 import Footer from '@/components/Footer';
 import AdverticaAd from '@/components/AdverticaAd';
 
+// `searchParams` cannot be read from a prerendered route, so the section
+// pages render per request; the R2 cache still holds the generated HTML.
+export const dynamic = 'force-dynamic';
 export const revalidate = 1800;
 
 interface Props {
   params: { categorySlug: string };
+  searchParams?: { page?: string };
 }
+
+// A section can hold several hundred books; one page of sixty keeps the HTML
+// small enough to parse on a phone, and the links keep the rest crawlable.
+const PAGE_SIZE = 60;
 
 // Without this the section pages are dynamic: every crawl re-rendered them and
 // answered `no-store`. Listing the sections makes the route ISR, and a section
@@ -29,7 +37,7 @@ export async function generateStaticParams() {
   return categories.map((category) => ({ categorySlug: category.slug }));
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const slug = decodeURIComponent(params.categorySlug);
   const category = await getCategoryBySlug(slug, 'ar');
   if (!category) return { title: 'التصنيف غير موجود' };
@@ -40,7 +48,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: `${category.title} - تحميل وقراءة كتب PDF`,
     description: category.description.substring(0, 160),
     alternates: {
-      canonical: `${siteUrl}/${params.categorySlug}`,
+      canonical:
+        !searchParams?.page || searchParams.page === '1'
+          ? `${siteUrl}/${params.categorySlug}`
+          : `${siteUrl}/${params.categorySlug}?page=${searchParams.page}`,
       // Sections are separate rows per edition with unrelated slugs, so there is
       // no alternate to point at: /en/<arabic-slug> answered 404 for all of them.
       languages: languageAlternates({
@@ -52,7 +63,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function CategoryPage({ params }: Props) {
+export default async function CategoryPage({ params, searchParams }: Props) {
   const lang = 'ar';
   const t = translations[lang];
   const slug = decodeURIComponent(params.categorySlug);
@@ -60,8 +71,15 @@ export default async function CategoryPage({ params }: Props) {
 
   if (!category) notFound();
 
-  // Fetch up to 500 books to ensure all books in category are displayed
-  const books = await getBooksByCategory(category.slug, category.title, 500, lang);
+  const requestedPage = Number(searchParams?.page ?? '1');
+  const page = Number.isFinite(requestedPage) && requestedPage >= 1 ? Math.trunc(requestedPage) : 1;
+  const { books, total } = await getBooksByCategoryPage(
+    category.slug,
+    PAGE_SIZE,
+    (page - 1) * PAGE_SIZE,
+    lang
+  ).catch(() => ({ books: [], total: 0 }));
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const headerCategories = await getCategories(lang).catch(() => []);
 
   return (
@@ -103,7 +121,7 @@ export default async function CategoryPage({ params }: Props) {
         <div className="mb-5 flex items-center justify-between gap-3">
           <h2 className="font-amiri text-lg font-bold text-primary-900 md:text-xl">كتب القسم</h2>
           <span className="rounded-full bg-primary-900/5 px-3 py-1 text-xs font-bold text-primary-800">
-            {books.length} كتاب
+            {total} كتاب
           </span>
         </div>
 
@@ -157,6 +175,34 @@ export default async function CategoryPage({ params }: Props) {
           <AdverticaAd className="my-0 hidden md:flex" />
           <AdverticaAd className="my-0 hidden md:flex" />
         </div>
+        {totalPages > 1 && (
+          <nav className="mt-10 flex items-center justify-center gap-3" aria-label="pagination">
+            {page > 1 ? (
+              <Link
+                href={page === 2 ? `/${params.categorySlug}` : `/${params.categorySlug}?page=${page - 1}`}
+                rel="prev"
+                className="rounded-full border border-primary-900/10 bg-white px-4 py-2 text-sm font-bold text-primary-900 transition hover:border-primary-900/25"
+              >
+                السابق
+              </Link>
+            ) : (
+              <span className="rounded-full border border-transparent px-4 py-2 text-sm font-bold text-primary-900/25">السابق</span>
+            )}
+            <span className="text-sm font-bold text-primary-800">{page} من {totalPages}</span>
+            {page < totalPages ? (
+              <Link
+                href={`/${params.categorySlug}?page=${page + 1}`}
+                rel="next"
+                className="rounded-full border border-primary-900/10 bg-white px-4 py-2 text-sm font-bold text-primary-900 transition hover:border-primary-900/25"
+              >
+                التالي
+              </Link>
+            ) : (
+              <span className="rounded-full border border-transparent px-4 py-2 text-sm font-bold text-primary-900/25">التالي</span>
+            )}
+          </nav>
+        )}
+
       </main>
       <Footer lang="ar" />
     </div>
