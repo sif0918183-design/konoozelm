@@ -244,9 +244,12 @@ export async function fetchOcrSample(ocrUrl: string, maxBytes = OCR_SAMPLE_BYTES
  * memory, so the page answered 503 (Cloudflare 1102). Both readers share one.
  */
 const fetchMetadata = cache(async (identifier: string): Promise<any | null> => {
+  // Six seconds, not the default twelve: when archive.org stalls, a page that
+  // has no stored metadata waits this long twice (metadata + body) and the
+  // crawler gives up. Failing fast and rendering from the database is better.
   const response = await safeFetch(`${ARCHIVE_METADATA_BASE}${identifier}`, {
     next: { revalidate: 86400 }
-  } as any);
+  } as any, 6000);
   if (!response || !response.ok) return null;
   try {
     return await response.json();

@@ -116,7 +116,7 @@ jobs:
         env:
           BASE_URL: https://hudalibrary.com
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
-          META_BATCH: '200'
+          META_BATCH: '400'
         # A failure here costs nothing: the pages fall back to reading archive.org
         # directly, and the cursor leaves the work for the next sweep.
         continue-on-error: true
@@ -128,7 +128,7 @@ jobs:
         env:
           BASE_URL: https://hudalibrary.com
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
-          WARM_BATCH: '150'
+          WARM_BATCH: '300'
         # Only books whose metadata is already stored are warmed, so every
         # render here is the cheap path.
         continue-on-error: true
