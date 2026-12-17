@@ -9,7 +9,8 @@ import {
   getBookByArchiveId,
   deleteSeoBook,
   getTotalBookCount,
-  getCategoryBookCounts
+  getCategoryBookCounts,
+  getSeoBooksAfter
 } from '@/lib/seo-data';
 
 export const dynamic = 'force-dynamic';
@@ -36,8 +37,15 @@ export async function GET(request: Request) {
   const categorySlug = searchParams.get('categorySlug');
   const counts = searchParams.get('counts');
   const idsOnly = searchParams.get('ids');
+  const after = searchParams.get('after');
 
   try {
+    // Cursor page for the metadata sweep: identifiers only, ordered by id.
+    if (after !== null) {
+      const limit = Number(searchParams.get('limit') || 200);
+      return NextResponse.json(await getSeoBooksAfter(Number(after) || 0, limit));
+    }
+
     if (counts) {
       const [total, catCounts] = await Promise.all([
         getTotalBookCount(lang),

@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { normalizeYear, safeFetch } from './utils';
+import type { StoredBookMeta } from './book-meta';
 
 // Next.js exposes React's request-scoped `cache`; plain Node (scripts, tests)
 // does not, so fall back to the uncached function there.
@@ -253,6 +254,45 @@ const fetchMetadata = cache(async (identifier: string): Promise<any | null> => {
     return null;
   }
 });
+
+/**
+ * The extracted metadata lives in the R2 bucket the Worker already binds, so
+ * Supabase keeps only the searchable text and the page never parses a
+ * multi-megabyte archive.org document. Missing or unreadable objects return
+ * null and the caller falls back to the live archive.org read.
+ */
+export async function getStoredBookMeta(identifier: string): Promise<StoredBookMeta | null> {
+  if (!identifier) return null;
+  try {
+    const mod: any = await import('@opennextjs/cloudflare');
+    const ctx: any = await mod.getCloudflareContext({ async: true });
+    const bucket = ctx?.env?.NEXT_INC_CACHE_R2_BUCKET;
+    if (!bucket) return null;
+    const object = await bucket.get(`book-meta/${identifier}.json`);
+    if (!object) return null;
+    return JSON.parse(await object.text()) as StoredBookMeta;
+  } catch {
+    return null;
+  }
+}
+
+export function bookFromStoredMeta(meta: StoredBookMeta): Book {
+  return {
+    identifier: meta.identifier,
+    title: meta.title || 'Untitled',
+    author: meta.author,
+    description: meta.description,
+    language: meta.language,
+    imagecount: meta.pageCount,
+    subjects: meta.subjects,
+    coverImage: `/thumb/${meta.identifier}`,
+    firstPageImageUrl: `/thumb/${meta.identifier}`,
+    previewLink: `https://archive.org/details/${meta.identifier}`,
+    downloadLink: meta.files?.[0]?.url,
+    files: meta.files,
+    ocrUrl: meta.ocrUrl
+  };
+}
 
 /**
  * Get all PDF files for a book

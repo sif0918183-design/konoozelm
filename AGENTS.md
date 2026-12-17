@@ -289,3 +289,20 @@ Roughly one book page in six failed that way, which is why Search Console report
   which keeps repeat crawls off the CPU budget (TTFB 950 ms → 170 ms).
 - `limits.cpu_ms` cannot be set: the API rejects it on the Free plan. Upgrading
   to Workers Paid removes the ceiling and the remaining 503s.
+
+## Book metadata lives in R2, not in the render path
+
+`/book-meta/<archiveId>` (worker route) serves a two-kilobyte object with the
+fields a book page renders: title, author, language, subjects, page count, OCR
+link and the PDF list. `scripts/backfill-metadata.ts` fills it from GitHub
+Actions (free CPU) through `POST /book-meta/<id>`, 200 books per sweep, resuming
+from a cursor the Worker keeps in KV. The page reads the object through
+`getStoredBookMeta()` and falls back to the live archive.org document when it is
+missing.
+
+Measured on the same book: **17 ms CPU / 28 ms wall** with the stored object,
+**73 ms CPU / 3.3 s wall** without it.
+
+Supabase is deliberately not used for this: no schema change was possible from
+the app, and keeping the blobs out of `seo_books` keeps the 500 MB free tier
+untouched. Never add these blobs to a `select('*')` list query.

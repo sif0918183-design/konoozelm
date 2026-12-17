@@ -110,6 +110,18 @@ jobs:
           pnpm exec tsx scripts/auto-add-books.ts --once
           ${{ github.event_name != 'workflow_dispatch' && '--skip-if-ran-today' || '' }}
           ${{ inputs.dry_run && '--dry-run' || '' }}
+      - name: Copy archive.org metadata into the edge store
+        if: always() && steps.gate.outputs.run == 'true'
+        working-directory: artifacts/kono-elm
+        env:
+          BASE_URL: https://hudalibrary.com
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          META_BATCH: '200'
+        # A failure here costs nothing: the pages fall back to reading archive.org
+        # directly, and the cursor leaves the work for the next sweep.
+        continue-on-error: true
+        run: pnpm exec tsx scripts/backfill-metadata.ts
+
       - name: Upload the daily report
         if: always() && steps.gate.outputs.run == 'true'
         uses: actions/upload-artifact@v4

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { BookOpen, Download, User, Tag, ChevronRight, Book as BookIcon, Sparkles, Globe, HelpCircle } from 'lucide-react';
 import { getCategories, getBookByArchiveId, getBooksByCategory, getBooksByAuthor, getAuthorBySlug, getBookBySlug, getBookBySuffix, getRecentBooks, saveSeoBook, saveCategory } from '@/lib/seo-data';
-import { getBookDetails, getBookFiles } from '@/lib/archive-api';
+import { getBookDetails, getBookFiles, getStoredBookMeta, bookFromStoredMeta } from '@/lib/archive-api';
 
 export const revalidate = 604800; // a stored book does not change
 import BookCard from '@/components/BookCard';
@@ -179,10 +179,17 @@ export default async function BookPage({ params }: Props) {
   // 5. DATA FETCHING (for normal display or JIT fallback)
   let archiveBook;
   if (archiveId) {
-    try {
-      archiveBook = await getBookDetails(archiveId);
-    } catch (error) {
-      console.error('Archive Error:', error);
+    // The sweep stores the fields this page renders, so the common path reads a
+    // two-kilobyte object instead of parsing the whole archive.org document.
+    const stored = await getStoredBookMeta(archiveId);
+    if (stored) {
+      archiveBook = bookFromStoredMeta(stored);
+    } else {
+      try {
+        archiveBook = await getBookDetails(archiveId);
+      } catch (error) {
+        console.error('Archive Error:', error);
+      }
     }
   }
 
@@ -229,7 +236,7 @@ export default async function BookPage({ params }: Props) {
   const otherBooks = await getBooksByCategory(categorySlug, displayCategory, 12, 'ar')
     .then(books => books.filter(b => b.archiveId !== finalArchiveId));
 
-  const bookFiles = await getBookFiles(finalArchiveId);
+  const bookFiles = archiveBook?.files?.length ? archiveBook.files : await getBookFiles(finalArchiveId);
   const headerCategories = await getCategories(lang).catch(() => []);
 
   // Generate FAQ items

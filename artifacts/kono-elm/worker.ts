@@ -29,6 +29,8 @@ interface ScheduledController {
 
 interface Env {
   NEXT_INC_CACHE_KV: WorkerKV;
+  NEXT_INC_CACHE_R2_BUCKET: R2Bucket;
+  ADMIN_PASSWORD?: string;
   NEXT_PUBLIC_SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   GITHUB_DISPATCH_TOKEN?: string;
@@ -186,7 +188,7 @@ const NOT_CACHEABLE = /^\/(api\/|admin|_next\/|cover\/|thumb\/)/;
 /**
  * The plan caps a request at ten milliseconds of CPU, and a section page renders
  * sixty cards from the database in one go. Serving the finished HTML from the
- * edge for five minutes keeps the crawler and the reader off that budget: the
+ * edge for six hours keeps the crawler and the reader off that budget: the
  * first visitor renders, the rest are handed the stored copy.
  */
 async function htmlCache(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -206,9 +208,63 @@ async function htmlCache(request: Request, url: URL, env: Env, ctx: ExecutionCon
   if (response.status !== 200 || response.headers.has('set-cookie')) return response;
 
   const stored = new Response(response.body, response);
-  stored.headers.set('cache-control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=600');
+  stored.headers.set('cache-control', 'public, max-age=0, s-maxage=21600, stale-while-revalidate=86400');
   ctx.waitUntil(cache.put(key, stored.clone()));
   return stored;
+}
+
+
+const BOOK_META_PREFIX = '/book-meta/';
+const META_CURSOR_PATH = '/__meta/cursor';
+const META_CURSOR_KEY = 'meta-backfill:cursor';
+
+/**
+ * archive.org metadata documents reach several megabytes for a long scan, and
+ * parsing one inside a request is what pushed book pages past the CPU budget.
+ * The sweep extracts the handful of fields a page renders and stores them here;
+ * the page then reads a two-kilobyte object instead of the whole document.
+ */
+async function bookMetaHandler(request: Request, url: URL, env: Env): Promise<Response> {
+  const id = decodeURIComponent(url.pathname.slice(BOOK_META_PREFIX.length));
+  if (!id || id.includes('/')) return new Response('bad id', { status: 400 });
+
+  if (request.method === 'POST' || request.method === 'PUT') {
+    if (!env.ADMIN_PASSWORD || request.headers.get('x-admin-token') !== env.ADMIN_PASSWORD) {
+      return new Response('unauthorized', { status: 401 });
+    }
+    const body = await request.text();
+    if (!body || body.length > 400_000) return new Response('bad payload', { status: 413 });
+    await env.NEXT_INC_CACHE_R2_BUCKET.put(`book-meta/${id}.json`, body, {
+      httpMetadata: { contentType: 'application/json' }
+    });
+    return new Response('ok');
+  }
+
+  const object = await env.NEXT_INC_CACHE_R2_BUCKET.get(`book-meta/${id}.json`);
+  if (!object) {
+    return new Response('not found', { status: 404, headers: { 'cache-control': 'public, max-age=60' } });
+  }
+  return new Response(object.body, {
+    headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=86400' }
+  });
+}
+
+/** Where the backfill stopped, so each sweep continues instead of rescanning. */
+async function metaCursorHandler(request: Request, env: Env): Promise<Response> {
+  if (request.method === 'POST') {
+    if (!env.ADMIN_PASSWORD || request.headers.get('x-admin-token') !== env.ADMIN_PASSWORD) {
+      return new Response('unauthorized', { status: 401 });
+    }
+    const body: any = await request.json().catch(() => null);
+    const after = Number(body?.after);
+    if (!Number.isFinite(after) || after < 0) return new Response('bad cursor', { status: 400 });
+    await env.NEXT_INC_CACHE_KV.put(META_CURSOR_KEY, String(after));
+    return new Response('ok');
+  }
+  const after = (await env.NEXT_INC_CACHE_KV.get(META_CURSOR_KEY)) || '0';
+  return new Response(JSON.stringify({ after: Number(after) }), {
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+  });
 }
 
 async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -218,6 +274,12 @@ async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): 
   }
   if (url.pathname.startsWith(THUMB_PREFIX)) {
     return imageProxy(request, url, ctx, true);
+  }
+  if (url.pathname.startsWith(BOOK_META_PREFIX)) {
+    return bookMetaHandler(request, url, env);
+  }
+  if (url.pathname === META_CURSOR_PATH) {
+    return metaCursorHandler(request, env);
   }
   if (url.pathname !== '/__cron/status' && url.pathname !== '/__cron/run') {
     return htmlCache(request, url, env, ctx);

@@ -39,6 +39,23 @@ export interface Author {
  * Use regular supabase (Anon Key) for READ operations.
  */
 
+/**
+ * Cursor page over the catalogue for background jobs. Returns identifiers only:
+ * the metadata sweep walks the whole table and has no use for the text.
+ */
+export async function getSeoBooksAfter(after: number, limit: number): Promise<{ id: number; archiveId: string; lang: string }[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('seo_books')
+    .select('id, archive_id, lang')
+    .gt('id', after)
+    .order('id', { ascending: true })
+    .limit(Math.min(Math.max(limit, 1), 500));
+
+  if (error || !data) return [];
+  return data.map((row: any) => ({ id: row.id, archiveId: row.archive_id, lang: row.lang }));
+}
+
 export async function getSeoBooks(lang: string = 'ar', maxRows?: number): Promise<SeoBook[]> {
   if (!supabase) return [];
 
