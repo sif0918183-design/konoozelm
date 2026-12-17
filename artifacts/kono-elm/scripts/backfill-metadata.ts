@@ -64,7 +64,12 @@ async function alreadyStored(archiveId: string): Promise<boolean> {
   const response = await fetch(`${BASE_URL}/book-meta/${encodeURIComponent(archiveId)}`, {
     headers: { 'User-Agent': USER_AGENT }
   });
-  return response.ok;
+  if (!response.ok) return false;
+  // The excerpt sweep can reach a book first and leave an object holding only
+  // a passage; that is not a stored book, so the metadata sweep still has to
+  // fill it in.
+  const body: any = await response.json().catch(() => null);
+  return Boolean(body && body.syncedAt);
 }
 
 async function store(archiveId: string, payload: unknown): Promise<void> {

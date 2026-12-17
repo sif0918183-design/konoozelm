@@ -13,6 +13,8 @@ export interface StoredBookMeta {
   pageCount?: number;
   subjects?: string[];
   ocrUrl?: string;
+  /** First readable passage of the scan; null once a sweep found none. */
+  excerpt?: string | null;
   files: { name: string; url: string; format?: string; size?: string }[];
   syncedAt: string;
 }

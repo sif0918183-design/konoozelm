@@ -256,7 +256,20 @@ async function bookMetaHandler(request: Request, url: URL, env: Env): Promise<Re
     }
     const body = await request.text();
     if (!body || body.length > 400_000) return new Response('bad payload', { status: 413 });
-    await env.NEXT_INC_CACHE_R2_BUCKET.put(`book-meta/${id}.json`, body, {
+
+    // The excerpt sweep knows only the identifier and the passage, so a POST is
+    // merged into whatever the metadata sweep already stored.
+    let payload = body;
+    const existing = await env.NEXT_INC_CACHE_R2_BUCKET.get(`book-meta/${id}.json`);
+    if (existing) {
+      try {
+        payload = JSON.stringify({ ...(await existing.json()), ...JSON.parse(body) });
+      } catch {
+        payload = body;
+      }
+    }
+
+    await env.NEXT_INC_CACHE_R2_BUCKET.put(`book-meta/${id}.json`, payload, {
       httpMetadata: { contentType: 'application/json' }
     });
     return new Response('ok');
@@ -273,7 +286,8 @@ async function bookMetaHandler(request: Request, url: URL, env: Env): Promise<Re
 
 /** Where the backfill stopped, so each sweep continues instead of rescanning. */
 async function metaCursorHandler(request: Request, url: URL, env: Env): Promise<Response> {
-  const name = url.searchParams.get('name') === 'warm' ? 'warm:cursor' : META_CURSOR_KEY;
+  const requested = url.searchParams.get('name');
+  const name = requested === 'warm' || requested === 'excerpt' ? `${requested}:cursor` : META_CURSOR_KEY;
   if (request.method === 'POST') {
     if (!env.ADMIN_PASSWORD || request.headers.get('x-admin-token') !== env.ADMIN_PASSWORD) {
       return new Response('unauthorized', { status: 401 });

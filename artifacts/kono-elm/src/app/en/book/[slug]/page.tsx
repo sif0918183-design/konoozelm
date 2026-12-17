@@ -195,10 +195,12 @@ export default async function EnglishBookPage({ params }: Props) {
 
   // 5. DATA FETCHING (for normal display or JIT fallback)
   let archiveBook;
+  let storedMeta: { excerpt?: string | null } | null = null;
   if (archiveId) {
     // The sweep stores the fields this page renders, so the common path reads a
     // two-kilobyte object instead of parsing the whole archive.org document.
     const stored = await getStoredBookMeta(archiveId);
+    storedMeta = stored;
     if (stored) {
       archiveBook = bookFromStoredMeta(stored);
     } else {
@@ -420,6 +422,30 @@ export default async function EnglishBookPage({ params }: Props) {
                   <AdverticaAd className="my-0 hidden sm:flex" />
                 </div>
               </section>
+
+              {/* The scanned opening: unique text, and the only part of this page
+                  a search engine cannot find on a thousand sibling pages. */}
+              {storedMeta?.excerpt ? (
+                <section className="pt-8 border-t border-gray-100">
+                  <h2 className="text-2xl font-bold text-gray-900 mb-4">{'From the Book'}</h2>
+                  <blockquote className="rounded-xl bg-primary-50/40 py-5 px-5 text-lg leading-loose text-gray-800 border-l-4 border-gold-500">
+                    {storedMeta.excerpt}
+                    <span className="text-gray-400"> …</span>
+                  </blockquote>
+                  <p className="mt-3 text-sm text-gray-500">
+                    {'Excerpt from the scanned edition'}
+                    {' · '}
+                    <a
+                      href={`https://archive.org/details/${finalArchiveId}`}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      className="text-primary-800 underline decoration-primary-300 underline-offset-2 hover:text-primary-900"
+                    >
+                      {'Continue reading on archive.org'}
+                    </a>
+                  </p>
+                </section>
+              ) : null}
 
               {/* FAQ Section */}
               <section className="pt-12 border-t border-gray-100">

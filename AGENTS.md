@@ -341,3 +341,21 @@ whenever IIIF had nothing for the item - invisible in the markup, obvious on
 screen. Items that only carry a PDF (no page derivatives) have no real cover at
 all; archive.org answers with a 320x220 PNG placeholder, which looks blurry when
 stretched into a 3:4 box.
+
+## Book excerpts (`src/lib/book-excerpt.ts`, `scripts/backfill-excerpts.ts`)
+
+Every book page carries the opening passage of its scan. The text comes from the
+item's `_djvu.txt` on archive.org, read with a 16 KB range request on the GitHub
+runner - never inside a request - and stored as `excerpt` on the same R2 object
+as the metadata. `POST /book-meta/<id>` merges, so the excerpt sweep can send one
+field without owning the rest of the object.
+
+archive.org OCR quality swings wildly. Reversed letter order, Latin noise on an
+Arabic item and misplaced spaces all appear, so `looksReadable()` gates every
+passage: glue-word frequency per thousand characters, the share of letters in
+the book's own script, and the average token length. Roughly a third of the
+catalogue passes; the rest store `null` and simply do not show the section.
+
+Cursors live in KV under `warm:cursor`, `excerpt:cursor` and
+`meta-backfill:cursor`; `/__meta/cursor?name=` only accepts those three names and
+falls back to the metadata cursor for anything else.
