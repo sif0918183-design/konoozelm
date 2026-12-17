@@ -64,6 +64,8 @@ reported by Groq, 401/403 parks the key for an hour, other errors for 15s. When
 every key is cooling down longer than `GROQ_MAX_COOLDOWN_WAIT_MS` (60s) the call
 gives up and the OpenAI / fallback path takes over.
 
+- The preview worker has no Supabase anon key in `wrangler.preview.jsonc`; put it
+  in `.dev.vars` locally or `wrangler secret put NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 - `GROQ_API_KEYS="k1,k2,k3"` overrides the numbered secrets at runtime (tests set
   it so they never touch the real keys). `GROQ_API_KEY` alone still works as a
   fallback.

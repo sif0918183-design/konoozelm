@@ -100,7 +100,7 @@ jobs:
         env:
           BASE_URL: https://hudalibrary.com
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
-          BOOKS_PER_CATEGORY: ${{ vars.BOOKS_PER_CATEGORY || '3' }}
+          BOOKS_PER_CATEGORY: ${{ vars.BOOKS_PER_CATEGORY || '9' }}
           BOOK_COMPLETENESS: strict
           MIN_BOOK_PAGES: '20'
           MAX_BOOKS_PER_RUN: ${{ vars.MAX_BOOKS_PER_RUN || '21' }}

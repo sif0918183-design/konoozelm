@@ -122,8 +122,51 @@ async function tick(env: Env, force = false): Promise<string> {
  * `/__cron/status` and `/__cron/run` exist because a cron trigger gives no
  * visible signal when it is misconfigured; both need CRON_DEBUG_TOKEN.
  */
+const COVER_PREFIX = '/cover/';
+
+/**
+ * Book covers live on archive.org, which speaks HTTP/1.1 only: a grid of twelve
+ * covers queues six at a time behind separate TLS handshakes and the hero image
+ * waits behind them. Serving them from our own origin over HTTP/2, cached at the
+ * edge, removes both problems.
+ */
+async function coverHandler(request: Request, url: URL, ctx: ExecutionContext): Promise<Response> {
+  const id = decodeURIComponent(url.pathname.slice(COVER_PREFIX.length));
+  if (!id || id.includes('/')) return new Response('bad cover id', { status: 400 });
+
+  const cache = (caches as any).default;
+  const cacheKey = new Request(`${url.origin}${COVER_PREFIX}${encodeURIComponent(id)}`, { method: 'GET' });
+  const hit = await cache.match(cacheKey);
+  if (hit) return hit;
+
+  const upstream = await fetch(`https://archive.org/services/img/${encodeURIComponent(id)}`, {
+    headers: { accept: 'image/*' },
+    cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 2592000, '404': 86400, '500-599': 60 } }
+  } as any);
+
+  if (!upstream.ok) {
+    return new Response('cover not found', {
+      status: upstream.status === 404 ? 404 : 502,
+      headers: { 'cache-control': 'public, max-age=300' }
+    });
+  }
+
+  const response = new Response(upstream.body, {
+    status: 200,
+    headers: {
+      'content-type': upstream.headers.get('content-type') || 'image/jpeg',
+      'cache-control': 'public, max-age=31536000, immutable'
+    }
+  });
+  ctx.waitUntil(cache.put(cacheKey, response.clone()));
+  return response;
+}
+
 async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname.startsWith(COVER_PREFIX)) {
+    return coverHandler(request, url, ctx);
+  }
   if (url.pathname !== '/__cron/status' && url.pathname !== '/__cron/run') {
     return (handler as any).fetch(request, env, ctx);
   }

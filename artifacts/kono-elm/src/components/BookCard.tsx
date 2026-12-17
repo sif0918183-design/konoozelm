@@ -108,7 +108,7 @@ export default function BookCard({ book, lang = 'ar', initialFiles, initialSeoSl
             <div className="relative aspect-[3/4] w-full overflow-hidden bg-gradient-to-br from-primary-50 to-white">
               {!imageError ? (
                 <Image
-                  src={book.coverImage || `https://archive.org/download/${book.identifier}/page/n0.jpg`}
+                  src={book.coverImage || `/cover/${book.identifier}`}
                   alt={displayTitle}
                   fill
                   sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"

@@ -237,7 +237,7 @@ export default function Home({ initialCategories = [], initialFeaturedBooks = []
                       title: book.title,
                       author: book.author,
                       previewLink: `https://archive.org/details/${book.archiveId}`,
-                      coverImage: `https://archive.org/services/img/${book.archiveId}`,
+                      coverImage: `/cover/${book.archiveId}`,
                     }}
                     initialSeoSlug={deterministicSlug}
                     initialFiles={[

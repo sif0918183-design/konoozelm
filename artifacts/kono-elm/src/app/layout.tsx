@@ -1,37 +1,35 @@
 import type { Metadata } from 'next';
-import { Tajawal, Amiri, Inter, Playfair_Display } from 'next/font/google';
+import { Tajawal, Amiri, Inter } from 'next/font/google';
 import './globals.css';
 import PWAInstallPrompt from '@/components/PWAInstallPrompt';
 import DonationWidget from '@/components/DonationWidget';
-import AdsterraPopunder from '@/components/AdsterraPopunder';
 import AdsterraSocialBar from '@/components/AdsterraSocialBar';
 import LanguageRedirector from '@/components/LanguageRedirector';
 import DocumentLanguageSetter from '@/components/DocumentLanguageSetter';
 import { Analytics } from "@vercel/analytics/react";
 import { getSiteUrl } from '@/lib/utils';
 
+// One family carries the interface; Amiri is only used for display headings, so
+// it loads on demand instead of competing with the first paint.
 const tajawal = Tajawal({
   subsets: ['arabic'],
-  weight: ['300', '400', '500', '700', '800', '900'],
+  weight: ['400', '700', '800'],
   variable: '--font-tajawal',
+  display: 'swap',
 });
 
 const amiri = Amiri({
   subsets: ['arabic'],
-  weight: ['400', '700'],
+  weight: ['400'],
   variable: '--font-amiri',
+  display: 'swap',
 });
 
 const inter = Inter({
   subsets: ['latin'],
   variable: '--font-inter',
-});
-
-const playfair = Playfair_Display({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800', '900'],
-  style: ['normal', 'italic'],
-  variable: '--font-playfair',
+  display: 'swap',
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -40,11 +38,10 @@ export const metadata: Metadata = {
   description: 'موسوعة شاملة للكتب والرسائل والمخطوطات الإسلامية - قراءة مباشرة وتحميل من Archive.org',
   keywords: ['كتب إسلامية', 'مكتبة', 'تحميل كتب', 'قراءة كتب', 'Archive.org', 'مكتبة الهدى'],
   manifest: '/manifest.json?lang=ar',
+  // The 512 px icon belongs to the manifest only: listing it here made every
+  // page load fetch 56 KB for a favicon that the 3 KB one covers.
   icons: {
-    icon: [
-      { url: '/favicon.png' },
-      { url: '/icon.png', sizes: '512x512', type: 'image/png' },
-    ],
+    icon: [{ url: '/favicon.png' }],
     apple: '/apple-icon.png',
   },
   appleWebApp: {
@@ -69,7 +66,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html className={`${tajawal.variable} ${amiri.variable} ${inter.variable} ${playfair.variable}`}>
+    <html className={`${tajawal.variable} ${amiri.variable} ${inter.variable}`}>
       <head>
       </head>
       <body className="min-h-screen bg-[#f8f9fa] font-tajawal overflow-x-hidden">
@@ -78,7 +75,6 @@ export default function RootLayout({
         {children}
         <PWAInstallPrompt />
         <DonationWidget lang="ar" />
-        <AdsterraPopunder />
         <AdsterraSocialBar />
         <Analytics />
         <script

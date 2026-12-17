@@ -198,9 +198,9 @@ export async function searchBooks(
     description: normalizeField(doc.description),
     imagecount: typeof doc.imagecount === 'number' ? doc.imagecount : undefined,
     subjects: Array.isArray(doc.subject) ? doc.subject.filter(Boolean) : doc.subject ? [String(doc.subject)] : undefined,
-    coverImage: `https://archive.org/download/${doc.identifier}/page/n0.jpg`,
+    coverImage: `/cover/${doc.identifier}`,
     previewLink: `https://archive.org/details/${doc.identifier}`,
-    firstPageImageUrl: `https://archive.org/download/${doc.identifier}/page/n0.jpg`,
+    firstPageImageUrl: `/cover/${doc.identifier}`,
     guessedOcrUrl: `https://archive.org/download/${doc.identifier}/${doc.identifier}_djvu.txt`,
   }));
 
@@ -313,9 +313,9 @@ async function getBookDetailsUncached(identifier: string): Promise<Book | null> 
       publisher,
       description,
       language,
-      coverImage: `https://archive.org/download/${identifier}/page/n0.jpg`,
+      coverImage: `/cover/${identifier}`,
       previewLink: `https://archive.org/details/${identifier}`,
-      firstPageImageUrl: `https://archive.org/download/${identifier}/page/n0.jpg`,
+      firstPageImageUrl: `/cover/${identifier}`,
       downloadLink: bookFiles.length > 0 ? bookFiles[0].url : undefined,
       files: bookFiles,
       ocrUrl

@@ -9,6 +9,10 @@
 
   --primary-green: 15, 46, 34;
   --islamic-gold: 180, 83, 9;
+
+  /* Playfair Display was dropped from the font payload; the display serif
+     falls back to the system stack. */
+  --font-playfair: Georgia, 'Times New Roman', serif;
 }
 
 body {

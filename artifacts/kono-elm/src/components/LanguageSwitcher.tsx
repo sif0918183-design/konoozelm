@@ -34,6 +34,9 @@ export default function LanguageSwitcher({ light = false, inline = false }: { li
       <Link
         href={togglePath}
         onClick={handleLanguageSwitch}
+        // Prefetching the other language pulls a 25 KB RSC payload on every
+        // page load; nobody switches languages on first visit.
+        prefetch={false}
         className={cn(
             "flex items-center gap-1.5 px-3 py-1.5 md:px-4 md:py-2 rounded-full text-xs md:text-sm font-bold backdrop-blur-sm transition-all border",
             light

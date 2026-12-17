@@ -18,7 +18,6 @@
   ],
   "vars": {
     "NEXT_PUBLIC_SUPABASE_URL": "https://ngguypbttfbgragcldxo.supabase.co",
-    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5nZ3V5cGJ0dGZiZ3JhZ2NsZHhvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY4MDE0MzUsImV4cCI6MjA5MjM3NzQzNX0.ae2QVdAz6u9zNiWh42xvjfE2c0Nz_jkcHU9xtcNQ-G8",
     "NEXT_PUBLIC_SITE_URL": "https://konoozelm-preview.mosabkry.workers.dev"
   },
   "workers_dev": true

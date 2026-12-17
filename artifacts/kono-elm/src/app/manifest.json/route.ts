@@ -19,13 +19,13 @@ export async function GET(request: NextRequest) {
     icons: [
       {
         src: "/icon.png",
-        sizes: "1024x1024",
+        sizes: "512x512",
         type: "image/png",
         purpose: "any"
       },
       {
         src: "/icon.png",
-        sizes: "1024x1024",
+        sizes: "512x512",
         type: "image/png",
         purpose: "maskable"
       }

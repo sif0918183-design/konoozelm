@@ -119,7 +119,7 @@ export default async function CategoryPage({ params }: Props) {
                       title: book.title,
                       author: book.author,
                       previewLink: `https://archive.org/details/${book.archiveId}`,
-                      coverImage: `https://archive.org/services/img/${book.archiveId}`,
+                      coverImage: `/cover/${book.archiveId}`,
                     }}
                     initialSeoSlug={deterministicSlug}
                     initialFiles={[
