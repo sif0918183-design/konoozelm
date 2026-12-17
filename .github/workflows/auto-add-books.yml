@@ -100,10 +100,11 @@ jobs:
         env:
           BASE_URL: https://hudalibrary.com
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
-          BOOKS_PER_CATEGORY: ${{ vars.BOOKS_PER_CATEGORY || '9' }}
+          # The dashboard owns booksPerCategory; a repository variable set to 3
+          # silently overrode it, so the sweep kept adding three per section.
           BOOK_COMPLETENESS: strict
           MIN_BOOK_PAGES: '20'
-          MAX_BOOKS_PER_RUN: ${{ vars.MAX_BOOKS_PER_RUN || '21' }}
+          MAX_BOOKS_PER_RUN: '45'
           SUGGEST_ROWS: ${{ vars.SUGGEST_ROWS || '40' }}
         run: >-
           pnpm exec tsx scripts/auto-add-books.ts --once
