@@ -198,9 +198,9 @@ export async function searchBooks(
     description: normalizeField(doc.description),
     imagecount: typeof doc.imagecount === 'number' ? doc.imagecount : undefined,
     subjects: Array.isArray(doc.subject) ? doc.subject.filter(Boolean) : doc.subject ? [String(doc.subject)] : undefined,
-    coverImage: `/cover/${doc.identifier}`,
+    coverImage: `/thumb/${doc.identifier}`,
     previewLink: `https://archive.org/details/${doc.identifier}`,
-    firstPageImageUrl: `/cover/${doc.identifier}`,
+    firstPageImageUrl: `/thumb/${doc.identifier}`,
     guessedOcrUrl: `https://archive.org/download/${doc.identifier}/${doc.identifier}_djvu.txt`,
   }));
 
@@ -237,16 +237,30 @@ export async function fetchOcrSample(ocrUrl: string, maxBytes = OCR_SAMPLE_BYTES
 }
 
 /**
+ * A single item's metadata document runs to megabytes when the scan holds
+ * hundreds of files. The book page read it twice - once for the details, once
+ * for the PDF list - and two parses of the same document exhausted the Worker's
+ * memory, so the page answered 503 (Cloudflare 1102). Both readers share one.
+ */
+const fetchMetadata = cache(async (identifier: string): Promise<any | null> => {
+  const response = await safeFetch(`${ARCHIVE_METADATA_BASE}${identifier}`, {
+    next: { revalidate: 86400 }
+  } as any);
+  if (!response || !response.ok) return null;
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+});
+
+/**
  * Get all PDF files for a book
  */
 async function getBookFilesUncached(identifier: string): Promise<BookFile[]> {
   try {
-    const response = await safeFetch(`${ARCHIVE_METADATA_BASE}${identifier}`, {
-      next: { revalidate: 86400 }
-    } as any);
-    if (!response || !response.ok) return [];
-
-    const data = await response.json();
+    const data = await fetchMetadata(identifier);
+    if (!data) return [];
     const files = data.files || [];
 
     return files
@@ -274,13 +288,9 @@ export const getBookFiles = cache(getBookFilesUncached);
  */
 async function getBookDetailsUncached(identifier: string): Promise<Book | null> {
   try {
-    const response = await safeFetch(`${ARCHIVE_METADATA_BASE}${identifier}`, {
-      next: { revalidate: 86400 }
-    } as any);
-    if (!response || !response.ok) return null;
+    const data = await fetchMetadata(identifier);
+    if (!data) return null;
 
-    const data = await response.json();
-    
     const title = normalizeField(data.metadata?.title) || 'Untitled';
     const author = normalizeField(data.metadata?.creator || data.metadata?.author);
     const year = normalizeYear(data.metadata?.date);
@@ -313,9 +323,9 @@ async function getBookDetailsUncached(identifier: string): Promise<Book | null> 
       publisher,
       description,
       language,
-      coverImage: `/cover/${identifier}`,
+      coverImage: `/thumb/${identifier}`,
       previewLink: `https://archive.org/details/${identifier}`,
-      firstPageImageUrl: `/cover/${identifier}`,
+      firstPageImageUrl: `/thumb/${identifier}`,
       downloadLink: bookFiles.length > 0 ? bookFiles[0].url : undefined,
       files: bookFiles,
       ocrUrl

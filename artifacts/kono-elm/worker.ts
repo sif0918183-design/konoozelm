@@ -123,30 +123,48 @@ async function tick(env: Env, force = false): Promise<string> {
  * visible signal when it is misconfigured; both need CRON_DEBUG_TOKEN.
  */
 const COVER_PREFIX = '/cover/';
+const THUMB_PREFIX = '/thumb/';
 
 /**
  * Book covers live on archive.org, which speaks HTTP/1.1 only: a grid of twelve
  * covers queues six at a time behind separate TLS handshakes and the hero image
  * waits behind them. Serving them from our own origin over HTTP/2, cached at the
  * edge, removes both problems.
+ *
+ * `/thumb/` asks for the 160 px page thumbnail (8 KB) instead of the 180 px
+ * service image (18-30 KB): same slot, a third of the bytes, which is what the
+ * section grids pay for sixty times over.
  */
-async function coverHandler(request: Request, url: URL, ctx: ExecutionContext): Promise<Response> {
-  const id = decodeURIComponent(url.pathname.slice(COVER_PREFIX.length));
+async function imageProxy(request: Request, url: URL, ctx: ExecutionContext, thumb: boolean): Promise<Response> {
+  const prefix = thumb ? THUMB_PREFIX : COVER_PREFIX;
+  const id = decodeURIComponent(url.pathname.slice(prefix.length));
   if (!id || id.includes('/')) return new Response('bad cover id', { status: 400 });
 
   const cache = (caches as any).default;
-  const cacheKey = new Request(`${url.origin}${COVER_PREFIX}${encodeURIComponent(id)}`, { method: 'GET' });
+  const cacheKey = new Request(`${url.origin}${prefix}${encodeURIComponent(id)}`, { method: 'GET' });
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
 
-  const upstream = await fetch(`https://archive.org/services/img/${encodeURIComponent(id)}`, {
-    headers: { accept: 'image/*' },
-    cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 2592000, '404': 86400, '500-599': 60 } }
-  } as any);
+  const sources = thumb
+    ? [`https://archive.org/download/${encodeURIComponent(id)}/page/n0_thumb.jpg`, `https://archive.org/services/img/${encodeURIComponent(id)}`]
+    : [`https://archive.org/services/img/${encodeURIComponent(id)}`];
 
-  if (!upstream.ok) {
+  let upstream: Response | undefined;
+  for (const source of sources) {
+    const attempt = await fetch(source, {
+      headers: { accept: 'image/*' },
+      cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 2592000, '404': 86400, '500-599': 60 } }
+    } as any);
+    if (attempt.ok) {
+      upstream = attempt;
+      break;
+    }
+    upstream = attempt;
+  }
+
+  if (!upstream || !upstream.ok) {
     return new Response('cover not found', {
-      status: upstream.status === 404 ? 404 : 502,
+      status: upstream?.status === 404 ? 404 : 502,
       headers: { 'cache-control': 'public, max-age=300' }
     });
   }
@@ -162,13 +180,47 @@ async function coverHandler(request: Request, url: URL, ctx: ExecutionContext): 
   return response;
 }
 
+
+const NOT_CACHEABLE = /^\/(api\/|admin|_next\/|cover\/|thumb\/)/;
+
+/**
+ * The plan caps a request at ten milliseconds of CPU, and a section page renders
+ * sixty cards from the database in one go. Serving the finished HTML from the
+ * edge for five minutes keeps the crawler and the reader off that budget: the
+ * first visitor renders, the rest are handed the stored copy.
+ */
+async function htmlCache(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const cacheable =
+    request.method === 'GET' &&
+    !NOT_CACHEABLE.test(url.pathname) &&
+    !url.searchParams.has('_rsc') &&
+    (request.headers.get('accept') || '').includes('text/html');
+  if (!cacheable) return (handler as any).fetch(request, env, ctx);
+
+  const cache = (caches as any).default;
+  const key = new Request(url.toString(), { method: 'GET' });
+  const hit = await cache.match(key);
+  if (hit) return hit;
+
+  const response = await (handler as any).fetch(request, env, ctx);
+  if (response.status !== 200 || response.headers.has('set-cookie')) return response;
+
+  const stored = new Response(response.body, response);
+  stored.headers.set('cache-control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=600');
+  ctx.waitUntil(cache.put(key, stored.clone()));
+  return stored;
+}
+
 async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname.startsWith(COVER_PREFIX)) {
-    return coverHandler(request, url, ctx);
+    return imageProxy(request, url, ctx, false);
+  }
+  if (url.pathname.startsWith(THUMB_PREFIX)) {
+    return imageProxy(request, url, ctx, true);
   }
   if (url.pathname !== '/__cron/status' && url.pathname !== '/__cron/run') {
-    return (handler as any).fetch(request, env, ctx);
+    return htmlCache(request, url, env, ctx);
   }
 
   if (!env.CRON_DEBUG_TOKEN || url.searchParams.get('token') !== env.CRON_DEBUG_TOKEN) {

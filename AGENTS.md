@@ -273,3 +273,19 @@ rather than the Next 404 page.
   Inter on demand. Four families and eleven preloads were 385 KB.
 - Do not re-add `icon.png` to `metadata.icons`: the manifest owns it, and listing
   it as a favicon made every load fetch 56 KB.
+
+## The Worker runs on the Free plan: 10 ms of CPU per request
+
+That ceiling, not the code, decides what renders. A book page used to parse the
+archive.org metadata document twice (details + PDF list); the second parse pushed
+the render past the budget and the Worker answered **503 (Cloudflare 1102)**.
+Roughly one book page in six failed that way, which is why Search Console reports
+6,000 "Discovered - not indexed" and the indexed count was falling.
+
+- One parse per request (`fetchMetadata` in `src/lib/archive-api.ts`).
+- No LLM call inside a page render; descriptions come from the automation
+  (`ON_DEMAND_AI=1` re-enables the old behaviour for debugging).
+- `htmlCache` in `worker.ts` serves finished HTML from the edge for five minutes,
+  which keeps repeat crawls off the CPU budget (TTFB 950 ms → 170 ms).
+- `limits.cpu_ms` cannot be set: the API rejects it on the Free plan. Upgrading
+  to Workers Paid removes the ceiling and the remaining 503s.

@@ -65,6 +65,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // If not in database, try to generate using Groq for better SEO metadata
   if (!description && archiveDetails) {
     try {
+      // Rendering must not wait on an LLM: two Groq calls per page pushed the
+      // render past the Worker CPU budget and Google recorded 503s. Books get
+      // their description when the automation adds them; this is the net.
+      if (process.env.ON_DEMAND_AI !== '1') throw new Error('on-demand generation disabled');
       const generated = await generateBookDescription(archiveDetails.title, archiveDetails.author || 'غير معروف', 'ar', seoBook?.category, undefined, archiveDetails.description, archiveId);
       title = title || generated.seoTitle;
       description = generated.description;
@@ -207,6 +211,10 @@ export default async function BookPage({ params }: Props) {
 
   if (!displayDescription && archiveBook) {
     try {
+      // Rendering must not wait on an LLM: two Groq calls per page pushed the
+      // render past the Worker CPU budget and Google recorded 503s. Books get
+      // their description when the automation adds them; this is the net.
+      if (process.env.ON_DEMAND_AI !== '1') throw new Error('on-demand generation disabled');
       const generated = await generateBookDescription(displayTitle, displayAuthor, 'ar', displayCategory, undefined, archiveBook.description, finalArchiveId);
       displayDescription = generated.description;
       dynamicSeoTitle = generated.seoTitle;
