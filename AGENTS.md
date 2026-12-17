@@ -306,3 +306,18 @@ Measured on the same book: **17 ms CPU / 28 ms wall** with the stored object,
 Supabase is deliberately not used for this: no schema change was possible from
 the app, and keeping the blobs out of `seo_books` keeps the 500 MB free tier
 untouched. Never add these blobs to a `select('*')` list query.
+
+## Book pages are rendered ahead of the crawler
+
+`scripts/warm-book-pages.ts` requests book pages in id order so the expensive
+first render happens on a GitHub runner instead of on Googlebot. It only warms
+books the metadata sweep has already reached (`/__meta/cursor?name=warm` vs
+`/__meta/cursor`), because a page without stored metadata still parses
+archive.org and costs 70 ms.
+
+Measured on one page: first render **54 ms CPU**, every later request **8 ms**
+(served from the ISR cache in R2), and a hit in the colo's edge cache returns
+without invoking the Worker at all. 150 pages take about 90 seconds.
+
+The cursors live in KV, which is eventually consistent for about a minute: a
+stale read only re-processes a few books, never loses one.

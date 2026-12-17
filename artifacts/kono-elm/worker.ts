@@ -250,7 +250,8 @@ async function bookMetaHandler(request: Request, url: URL, env: Env): Promise<Re
 }
 
 /** Where the backfill stopped, so each sweep continues instead of rescanning. */
-async function metaCursorHandler(request: Request, env: Env): Promise<Response> {
+async function metaCursorHandler(request: Request, url: URL, env: Env): Promise<Response> {
+  const name = url.searchParams.get('name') === 'warm' ? 'warm:cursor' : META_CURSOR_KEY;
   if (request.method === 'POST') {
     if (!env.ADMIN_PASSWORD || request.headers.get('x-admin-token') !== env.ADMIN_PASSWORD) {
       return new Response('unauthorized', { status: 401 });
@@ -258,10 +259,10 @@ async function metaCursorHandler(request: Request, env: Env): Promise<Response> 
     const body: any = await request.json().catch(() => null);
     const after = Number(body?.after);
     if (!Number.isFinite(after) || after < 0) return new Response('bad cursor', { status: 400 });
-    await env.NEXT_INC_CACHE_KV.put(META_CURSOR_KEY, String(after));
+    await env.NEXT_INC_CACHE_KV.put(name, String(after));
     return new Response('ok');
   }
-  const after = (await env.NEXT_INC_CACHE_KV.get(META_CURSOR_KEY)) || '0';
+  const after = (await env.NEXT_INC_CACHE_KV.get(name)) || '0';
   return new Response(JSON.stringify({ after: Number(after) }), {
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
   });
@@ -279,7 +280,7 @@ async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): 
     return bookMetaHandler(request, url, env);
   }
   if (url.pathname === META_CURSOR_PATH) {
-    return metaCursorHandler(request, env);
+    return metaCursorHandler(request, url, env);
   }
   if (url.pathname !== '/__cron/status' && url.pathname !== '/__cron/run') {
     return htmlCache(request, url, env, ctx);

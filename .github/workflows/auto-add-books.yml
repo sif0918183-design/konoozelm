@@ -122,6 +122,18 @@ jobs:
         continue-on-error: true
         run: pnpm exec tsx scripts/backfill-metadata.ts
 
+      - name: Render book pages ahead of the crawler
+        if: always() && steps.gate.outputs.run == 'true'
+        working-directory: artifacts/kono-elm
+        env:
+          BASE_URL: https://hudalibrary.com
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          WARM_BATCH: '150'
+        # Only books whose metadata is already stored are warmed, so every
+        # render here is the cheap path.
+        continue-on-error: true
+        run: pnpm exec tsx scripts/warm-book-pages.ts
+
       - name: Upload the daily report
         if: always() && steps.gate.outputs.run == 'true'
         uses: actions/upload-artifact@v4

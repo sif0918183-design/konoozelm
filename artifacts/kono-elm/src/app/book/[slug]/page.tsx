@@ -27,8 +27,11 @@ interface Props {
 // Next answers every request with `no-store` and never stores the page, which
 // cost 2.6s per crawl. Prerendering the newest books turns the route into ISR,
 // so the remaining ~2800 are rendered once on demand and then served from cache.
+// Prerendered at build: the newest books are the ones the crawler meets first.
+const PRERENDERED_BOOKS = 120;
+
 export async function generateStaticParams() {
-  const books = await getRecentBooks(50, 'ar');
+  const books = await getRecentBooks(PRERENDERED_BOOKS, 'ar');
   return books.map((book) => ({
     slug: book.new_slug || getShortSlug(book.title, book.archiveId, 'ar')
   }));

@@ -25,8 +25,11 @@ interface Props {
 
 // See the Arabic page: prerendering a few paths is what makes this route ISR
 // instead of dynamic, and ISR is what the incremental cache can store.
+// Prerendered at build: the newest books are the ones the crawler meets first.
+const PRERENDERED_BOOKS = 120;
+
 export async function generateStaticParams() {
-  const books = await getRecentBooks(50, 'en');
+  const books = await getRecentBooks(PRERENDERED_BOOKS, 'en');
   return books.map((book) => ({
     slug: book.new_slug || getShortSlug(book.title, book.archiveId, 'en')
   }));
