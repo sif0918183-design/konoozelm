@@ -285,7 +285,7 @@ export function bookFromStoredMeta(meta: StoredBookMeta): Book {
     language: meta.language,
     imagecount: meta.pageCount,
     subjects: meta.subjects,
-    coverImage: `/thumb/${meta.identifier}`,
+    coverImage: `/thumb/${meta.identifier}?w=640`,
     firstPageImageUrl: `/thumb/${meta.identifier}`,
     previewLink: `https://archive.org/details/${meta.identifier}`,
     downloadLink: meta.files?.[0]?.url,

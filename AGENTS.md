@@ -321,3 +321,16 @@ without invoking the Worker at all. 150 pages take about 90 seconds.
 
 The cursors live in KV, which is eventually consistent for about a minute: a
 stale read only re-processes a few books, never loses one.
+
+## Cover images are sized to their slot
+
+`/thumb/<id>?w=240|320|400|640` renders through IIIF
+(`iiif.archive.org/image/iiif/2/<id>%2Fpage%2Fn0/full/<w>,/0/default.jpg`) and
+falls back to `n0_w300`, then `n0_thumb`, then the service image. Grid cards ask
+for 240/320 through `srcSet`; the detail page asks for 640.
+
+The 160 px thumbnail that shipped first was upscaled almost 3x on a desktop card
+and looked soft. Card covers cost 8 KB then, 18-35 KB now; the section page still
+scores 83 on mobile Lighthouse with TBT 0 ms. The first two cards of every grid
+load eagerly (`eager` prop) so the cover that becomes the LCP element is not
+deferred behind the lazy loader.

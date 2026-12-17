@@ -140,6 +140,7 @@ export default async function EnglishCategoryPage({ params, searchParams }: Prop
                       previewLink: `https://archive.org/details/${book.archiveId}`,
                       coverImage: `/thumb/${book.archiveId}`,
                     }}
+                    eager={index < 2}
                     initialSeoSlug={deterministicSlug}
                     initialFiles={[
                       {

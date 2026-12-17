@@ -133,23 +133,37 @@ const THUMB_PREFIX = '/thumb/';
  * waits behind them. Serving them from our own origin over HTTP/2, cached at the
  * edge, removes both problems.
  *
- * `/thumb/` asks for the 160 px page thumbnail (8 KB) instead of the 180 px
- * service image (18-30 KB): same slot, a third of the bytes, which is what the
- * section grids pay for sixty times over.
+ * The width is picked by the caller so a grid card asks for 240-320 px and a
+ * detail page for 640 px: IIIF renders the exact size instead of shipping the
+ * 638 px scan to every slot.
  */
+const THUMB_WIDTHS = [160, 240, 320, 400, 640];
+
 async function imageProxy(request: Request, url: URL, ctx: ExecutionContext, thumb: boolean): Promise<Response> {
   const prefix = thumb ? THUMB_PREFIX : COVER_PREFIX;
   const id = decodeURIComponent(url.pathname.slice(prefix.length));
   if (!id || id.includes('/')) return new Response('bad cover id', { status: 400 });
 
+  const requested = Number(url.searchParams.get('w') || 0);
+  const width = thumb && THUMB_WIDTHS.includes(requested) ? requested : 0;
+
   const cache = (caches as any).default;
-  const cacheKey = new Request(`${url.origin}${prefix}${encodeURIComponent(id)}`, { method: 'GET' });
+  const cacheKey = new Request(
+    `${url.origin}${prefix}${encodeURIComponent(id)}${width ? `?w=${width}` : ''}`,
+    { method: 'GET' }
+  );
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
 
+  const encoded = encodeURIComponent(id);
   const sources = thumb
-    ? [`https://archive.org/download/${encodeURIComponent(id)}/page/n0_thumb.jpg`, `https://archive.org/services/img/${encodeURIComponent(id)}`]
-    : [`https://archive.org/services/img/${encodeURIComponent(id)}`];
+    ? [
+        ...(width ? [`https://iiif.archive.org/image/iiif/2/${encoded}%2Fpage%2Fn0/full/${width},/0/default.jpg`] : []),
+        `https://archive.org/download/${encoded}/page/n0_w300.jpg`,
+        `https://archive.org/download/${encoded}/page/n0_thumb.jpg`,
+        `https://archive.org/services/img/${encoded}`
+      ]
+    : [`https://archive.org/services/img/${encoded}`];
 
   let upstream: Response | undefined;
   for (const source of sources) {

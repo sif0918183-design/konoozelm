@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Book as BookIcon, Download, Loader2, Layers, BookOpen } from 'lucide-react';
 import { getShortSlug } from '@/lib/slug-utils';
@@ -19,15 +18,23 @@ interface BookCardProps {
   initialSeoSlug?: string | null;
   /** Renders only the read/download actions, for pages that show the cover themselves. */
   compact?: boolean;
+  /** The first cards of a grid: load their covers immediately instead of lazily. */
+  eager?: boolean;
 }
 
-export default function BookCard({ book, lang = 'ar', initialFiles, initialSeoSlug, compact = false }: BookCardProps) {
+export default function BookCard({ book, lang = 'ar', initialFiles, initialSeoSlug, compact = false, eager = false }: BookCardProps) {
   const t = translations[lang];
   const router = useRouter();
   const [seoSlug, setSeoSlug] = useState<string | null>(initialSeoSlug || null);
   const [files, setFiles] = useState<BookFile[]>(initialFiles || []);
   const [isLoadingFiles, setIsLoadingFiles] = useState(false);
   const [imageError, setImageError] = useState(false);
+
+  // The card slot is about 220 px wide, so a 240 px source covers a normal
+  // screen and 320 px covers a retina one; the 160 px thumbnail this replaced
+  // was upscaled to nearly three times its size and looked soft.
+  const coverSrc = (book.coverImage || `/thumb/${book.identifier}`).split('?')[0];
+  const sizedCover = (width: number) => (coverSrc.startsWith('/thumb/') ? `${coverSrc}?w=${width}` : coverSrc);
   const [showPartsDialog, setShowPartsDialog] = useState(false);
   const [dialogMode, setDialogMode] = useState<'read' | 'download'>('read');
   const [showDownloadModal, setShowDownloadModal] = useState(false);
@@ -107,14 +114,16 @@ export default function BookCard({ book, lang = 'ar', initialFiles, initialSeoSl
         <>
             <div className="relative aspect-[3/4] w-full overflow-hidden bg-gradient-to-br from-primary-50 to-white">
               {!imageError ? (
-                <Image
-                  src={book.coverImage || `/thumb/${book.identifier}`}
+                <img
+                  src={sizedCover(320)}
+                  srcSet={`${sizedCover(240)} 240w, ${sizedCover(320)} 320w`}
+                  sizes="(max-width: 640px) 42vw, (max-width: 1024px) 28vw, 220px"
                   alt={displayTitle}
-                  fill
-                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-                  className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                  loading={eager ? 'eager' : 'lazy'}
+                  fetchPriority={eager ? 'high' : 'auto'}
+                  decoding="async"
+                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                   onError={() => setImageError(true)}
-                  unoptimized
                 />
               ) : (
                 <div className="flex h-full items-center justify-center">

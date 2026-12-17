@@ -227,7 +227,7 @@ export default function Home({ initialCategories = [], initialFeaturedBooks = []
               أحدث الكتب المضافة
             </h2>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:grid-cols-5">
-              {initialFeaturedBooks.map((book) => {
+              {initialFeaturedBooks.map((book, index) => {
                 const deterministicSlug = book.new_slug || getShortSlug(book.title, book.archiveId, 'ar');
                 return (
                   <BookCard
@@ -239,6 +239,7 @@ export default function Home({ initialCategories = [], initialFeaturedBooks = []
                       previewLink: `https://archive.org/details/${book.archiveId}`,
                       coverImage: `/thumb/${book.archiveId}`,
                     }}
+                    eager={index < 2}
                     initialSeoSlug={deterministicSlug}
                     initialFiles={[
                       {
