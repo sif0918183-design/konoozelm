@@ -3,6 +3,8 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen, User, Tag, ChevronLeft, Book as BookIcon, Sparkles, Globe, HelpCircle } from 'lucide-react';
 import { getCategories, getBookByArchiveId, getRelatedBooks, getBooksByAuthor, getBookBySlug, getBookBySuffix, getRecentBooks, saveSeoBook, saveCategory } from '@/lib/seo-data';
+import type { StoredBookMeta } from '@/lib/book-meta';
+import { cleanSubjects, formatFileSize } from '@/lib/book-details';
 import { getBookDetails, getBookFiles, getStoredBookMeta, bookFromStoredMeta } from '@/lib/archive-api';
 import BookCard from '@/components/BookCard';
 
@@ -195,7 +197,7 @@ export default async function EnglishBookPage({ params }: Props) {
 
   // 5. DATA FETCHING (for normal display or JIT fallback)
   let archiveBook;
-  let storedMeta: { excerpt?: string | null } | null = null;
+  let storedMeta: StoredBookMeta | null = null;
   if (archiveId) {
     // The sweep stores the fields this page renders, so the common path reads a
     // two-kilobyte object instead of parsing the whole archive.org document.
@@ -258,6 +260,33 @@ export default async function EnglishBookPage({ params }: Props) {
   );
 
   const bookFiles = archiveBook?.files?.length ? archiveBook.files : await getBookFiles(finalArchiveId);
+  const primaryFile =
+    (bookFiles || []).find((file) => /\.pdf$/i.test(String(file.name || ''))) || (bookFiles || [])[0];
+  const fileSize = formatFileSize(primaryFile?.size);
+  const subjectLabels = cleanSubjects(storedMeta?.subjects);
+  // Only the facts the archive actually carries: a third of the catalogue has a
+  // publisher and half a date, so rows appear per book rather than as blanks.
+  const detailRows = [
+    storedMeta?.publisher
+      ? { label: 'Publisher', value: storedMeta.publisher }
+      : null,
+    storedMeta?.publishedDate
+      ? { label: 'Published', value: storedMeta.publishedDate }
+      : null,
+    storedMeta?.pageCount
+      ? { label: 'Pages', value: String(storedMeta.pageCount) }
+      : null,
+    storedMeta?.volume
+      ? { label: 'Volumes', value: storedMeta.volume }
+      : null,
+    primaryFile
+      ? { label: 'Format and size', value: fileSize ? `PDF · ${fileSize}` : 'PDF' }
+      : null,
+    subjectLabels.length
+      ? { label: 'Subjects', value: subjectLabels.join(' · ') }
+      : null
+  ].filter(Boolean) as { label: string; value: string }[];
+
   const headerCategories = await getCategories(lang).catch(() => []);
 
   // Generate FAQ items
@@ -427,6 +456,23 @@ export default async function EnglishBookPage({ params }: Props) {
                   <AdverticaAd className="my-0 hidden sm:flex" />
                 </div>
               </section>
+
+              {detailRows.length >= 2 && (
+                <section className="pt-8 border-t border-gray-100">
+                  <h2 className="text-2xl font-bold text-gray-900 mb-4">{'Book Details'}</h2>
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {detailRows.map((row) => (
+                      <div
+                        key={row.label}
+                        className="flex items-baseline justify-between gap-3 rounded-xl bg-gray-50 px-4 py-3"
+                      >
+                        <dt className="text-sm text-gray-500">{row.label}</dt>
+                        <dd className="font-semibold text-gray-900 text-right break-words">{row.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              )}
 
               {/* The scanned opening: unique text, and the only part of this page
                   a search engine cannot find on a thousand sibling pages. */}

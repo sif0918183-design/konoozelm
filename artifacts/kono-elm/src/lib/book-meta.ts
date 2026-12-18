@@ -15,6 +15,11 @@ export interface StoredBookMeta {
   ocrUrl?: string;
   /** First readable passage of the scan; null once a sweep found none. */
   excerpt?: string | null;
+  publisher?: string;
+  publishedDate?: string;
+  volume?: string;
+  /** Extraction rules version; the sweep revisits objects below the current one. */
+  detailsVersion?: number;
   files: { name: string; url: string; format?: string; size?: string }[];
   syncedAt: string;
 }

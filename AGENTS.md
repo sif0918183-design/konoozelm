@@ -342,7 +342,7 @@ screen. Items that only carry a PDF (no page derivatives) have no real cover at
 all; archive.org answers with a 320x220 PNG placeholder, which looks blurry when
 stretched into a 3:4 box.
 
-## Book excerpts (`src/lib/book-excerpt.ts`, `scripts/backfill-excerpts.ts`)
+## Book enrichment (`src/lib/book-excerpt.ts`, `src/lib/book-details.ts`, `scripts/backfill-enrichment.ts`)
 
 Every book page carries the opening passage of its scan. The text comes from the
 item's `_djvu.txt` on archive.org, read with a 16 KB range request on the GitHub
@@ -367,3 +367,14 @@ shared title words (3 each, capped at 4) + same section (1); ties break on
 identifier so a page always links to the same six books. Two small queries
 (author, then up to 80 in the section) feed the ranking, and the section renders
 covers at `?w=160` instead of a placeholder icon.
+
+### Publication facts
+
+The same sweep that stores the passage also reads
+`/metadata/<id>/metadata` - kilobytes, unlike the full document - and stores
+publisher, date and volume. Two rules keep the card honest: values like `None`,
+`n/a`, `د.ن` and `s.n.` are discarded, and a date whose year equals the item's
+`addeddate` year is treated as an upload date, not a publication date. That
+leaves facts on about one book in six, so the card also shows the subjects
+(present on nine in ten) and the file size; it renders only with two rows or
+more. `detailsVersion` in the stored object lets a rules change force a re-sweep.

@@ -122,15 +122,15 @@ jobs:
         continue-on-error: true
         run: pnpm exec tsx scripts/backfill-metadata.ts
 
-      - name: Store the opening passage of every book
+      - name: Enrich every book with its passage and publication facts
         if: always() && steps.gate.outputs.run == 'true'
         working-directory: artifacts/kono-elm
         env:
           BASE_URL: https://hudalibrary.com
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
-          EXCERPT_BATCH: '300'
+          ENRICH_BATCH: '300'
         continue-on-error: true
-        run: pnpm exec tsx scripts/backfill-excerpts.ts
+        run: pnpm exec tsx scripts/backfill-enrichment.ts
 
       - name: Render book pages ahead of the crawler
         if: always() && steps.gate.outputs.run == 'true'
