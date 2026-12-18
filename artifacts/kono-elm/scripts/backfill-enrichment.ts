@@ -65,21 +65,43 @@ async function fetchBatch(after: number): Promise<{ id: number; archiveId: strin
   return (await response.json()) as { id: number; archiveId: string; lang: string }[];
 }
 
-async function readStored(archiveId: string): Promise<Record<string, any> | null> {
-  const response = await fetch(`${BASE_URL}/book-meta/${encodeURIComponent(archiveId)}`, {
-    headers: { 'User-Agent': USER_AGENT }
-  });
-  if (!response.ok) return null;
-  return (await response.json().catch(() => null)) as Record<string, any> | null;
+const BULK = 60;
+
+/**
+ * One request per book exhausted the Worker's daily request allowance in a
+ * single afternoon, which took the site down. Everything now travels in
+ * batches through /__meta/enrich.
+ */
+async function readStoredBulk(archiveIds: string[]): Promise<Map<string, Record<string, any>>> {
+  const stored = new Map<string, Record<string, any>>();
+  for (let at = 0; at < archiveIds.length; at += BULK) {
+    const chunk = archiveIds.slice(at, at + BULK);
+    const response = await fetch(`${BASE_URL}/__meta/enrich`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-admin-token': PASSWORD, 'User-Agent': USER_AGENT },
+      body: JSON.stringify({ action: 'read', ids: chunk })
+    });
+    if (!response.ok) throw new Error(`bulk read failed: HTTP ${response.status}`);
+    const body = (await response.json()) as { items: { id: string; meta: Record<string, any> | null }[] };
+    for (const item of body.items || []) {
+      if (item.meta) stored.set(item.id, item.meta);
+    }
+  }
+  return stored;
 }
 
-async function store(archiveId: string, payload: unknown): Promise<void> {
-  await fetch(`${BASE_URL}/book-meta/${encodeURIComponent(archiveId)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-admin-token': PASSWORD, 'User-Agent': USER_AGENT },
-    body: JSON.stringify(payload)
-  });
+async function storeBulk(items: { id: string; meta: Record<string, unknown> }[]): Promise<void> {
+  for (let at = 0; at < items.length; at += BULK) {
+    const chunk = items.slice(at, at + BULK);
+    const response = await fetch(`${BASE_URL}/__meta/enrich`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-admin-token': PASSWORD, 'User-Agent': USER_AGENT },
+      body: JSON.stringify({ action: 'write', items: chunk })
+    });
+    if (!response.ok) throw new Error(`bulk write failed: HTTP ${response.status}`);
+  }
 }
+
 
 /** The metadata-only endpoint answers in kilobytes; the full document does not. */
 const NO_DETAILS: BookDetails = { publisher: null, publishedDate: null, volume: null };
@@ -181,15 +203,17 @@ async function main() {
   }
 
   const counts = { passages: 0, details: 0, empty: 0, skipped: 0, error: 0 };
+  const stored = await readStoredBulk(rows.map((row) => row.archiveId));
+  const pending: { id: string; meta: Record<string, unknown> }[] = [];
   let index = 0;
 
   const worker = async () => {
     while (index < rows.length) {
       const row = rows[index++];
       try {
-        const stored = await readStored(row.archiveId);
+        const current = stored.get(row.archiveId) || null;
         const lang: 'ar' | 'en' = row.lang === 'en' ? 'en' : 'ar';
-        const hasDetails = stored?.detailsVersion === DETAILS_VERSION;
+        const hasDetails = current?.detailsVersion === DETAILS_VERSION;
 
         // Passages carry the rules version that produced them, so a stricter
         // extraction re-examines what is already stored instead of leaving it.
@@ -197,11 +221,11 @@ async function main() {
         // so a stricter gate does not cost a full sweep of the catalogue.
         const repair = process.env.REPAIR === '1';
         const suspect =
-          repair && typeof stored?.excerpt === 'string' && needsRepair(stored.excerpt, lang);
+          repair && typeof current?.excerpt === 'string' && needsRepair(current.excerpt, lang);
         const refill = process.env.REFILL_MISSING === '1';
-        const missing = refill && stored?.excerptVersion === EXCERPT_VERSION && !stored?.excerpt;
+        const missing = refill && current?.excerptVersion === EXCERPT_VERSION && !current?.excerpt;
         const excerptSettled =
-          stored?.excerptVersion === EXCERPT_VERSION && !suspect && !missing;
+          current?.excerptVersion === EXCERPT_VERSION && !suspect && !missing;
         if (excerptSettled && hasDetails) {
           counts.skipped++;
           continue;
@@ -217,7 +241,7 @@ async function main() {
         }
 
         if (!excerptSettled) {
-          let ocrUrl = (stored?.ocrUrl as string | undefined) || undefined;
+          let ocrUrl = (current?.ocrUrl as string | undefined) || undefined;
           let excerpt = ocrUrl ? await fetchExcerpt(ocrUrl, lang) : null;
           if (excerpt === null && !ocrUrl) {
             const encoded = encodeURIComponent(row.archiveId);
@@ -232,13 +256,13 @@ async function main() {
           } else {
             payload.excerpt = excerpt;
             payload.excerptVersion = EXCERPT_VERSION;
-            if (ocrUrl && !stored?.ocrUrl) payload.ocrUrl = ocrUrl;
+            if (ocrUrl && !current?.ocrUrl) payload.ocrUrl = ocrUrl;
             if (excerpt) counts.passages++;
             else counts.empty++;
           }
         }
 
-        await store(row.archiveId, payload);
+        pending.push({ id: row.archiveId, meta: payload });
       } catch {
         counts.error++;
       }
@@ -246,6 +270,7 @@ async function main() {
   };
 
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+  await storeBulk(pending);
 
   await setCursor(rows[rows.length - 1].id);
   log(

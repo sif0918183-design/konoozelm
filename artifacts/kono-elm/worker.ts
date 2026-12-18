@@ -238,6 +238,13 @@ async function htmlCache(request: Request, url: URL, env: Env, ctx: ExecutionCon
 
 const BOOK_META_PREFIX = '/book-meta/';
 const META_CURSOR_PATH = '/__meta/cursor';
+const ENRICH_PATH = '/__meta/enrich';
+/**
+ * One sweep of the catalogue used to cost two requests per book - a read and a
+ * write - which is enough to exhaust the daily request allowance on its own.
+ * This endpoint moves a whole batch of objects per request instead.
+ */
+const ENRICH_BATCH_LIMIT = 60;
 const META_CURSOR_KEY = 'meta-backfill:cursor';
 
 /**
@@ -284,6 +291,55 @@ async function bookMetaHandler(request: Request, url: URL, env: Env): Promise<Re
   });
 }
 
+async function enrichBatchHandler(request: Request, env: Env): Promise<Response> {
+  if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
+  if (!env.ADMIN_PASSWORD || request.headers.get('x-admin-token') !== env.ADMIN_PASSWORD) {
+    return new Response('unauthorized', { status: 401 });
+  }
+  const body: any = await request.json().catch(() => null);
+  const ids: string[] = Array.isArray(body?.ids) ? body.ids.map(String) : [];
+  if (ids.length > ENRICH_BATCH_LIMIT) return new Response('batch too large', { status: 413 });
+
+  if (body?.action === 'read') {
+    const items = await Promise.all(
+      ids.map(async (id) => {
+        const object = await env.NEXT_INC_CACHE_R2_BUCKET.get(`book-meta/${id}.json`);
+        if (!object) return { id, meta: null };
+        return { id, meta: await object.json().catch(() => null) };
+      })
+    );
+    return Response.json({ items });
+  }
+
+  if (body?.action === 'write') {
+    const items: { id: string; meta: Record<string, unknown> }[] = Array.isArray(body?.items)
+      ? body.items
+      : [];
+    if (items.length > ENRICH_BATCH_LIMIT) return new Response('batch too large', { status: 413 });
+    let written = 0;
+    for (const item of items) {
+      if (!item?.id || typeof item.meta !== 'object' || item.meta === null) continue;
+      const key = `book-meta/${String(item.id)}.json`;
+      const existing = await env.NEXT_INC_CACHE_R2_BUCKET.get(key);
+      let payload = JSON.stringify(item.meta);
+      if (existing) {
+        try {
+          payload = JSON.stringify({ ...(await existing.json()), ...item.meta });
+        } catch {
+          /* keep the new payload when the stored object cannot be read */
+        }
+      }
+      await env.NEXT_INC_CACHE_R2_BUCKET.put(key, payload, {
+        httpMetadata: { contentType: 'application/json' }
+      });
+      written++;
+    }
+    return Response.json({ written });
+  }
+
+  return new Response('bad action', { status: 400 });
+}
+
 /** Where the backfill stopped, so each sweep continues instead of rescanning. */
 async function metaCursorHandler(request: Request, url: URL, env: Env): Promise<Response> {
   const requested = url.searchParams.get('name');
@@ -317,6 +373,9 @@ async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): 
   }
   if (url.pathname === META_CURSOR_PATH) {
     return metaCursorHandler(request, url, env);
+  }
+  if (url.pathname === ENRICH_PATH) {
+    return enrichBatchHandler(request, env);
   }
   if (url.pathname !== '/__cron/status' && url.pathname !== '/__cron/run') {
     return htmlCache(request, url, env, ctx);

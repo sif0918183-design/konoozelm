@@ -379,6 +379,15 @@ glue words per thousand characters. `EXCERPT_VERSION` in the same module is
 stored on every object, so raising it re-extracts what is already there instead
 of leaving old passages in place.
 
+### The daily request allowance is a budget, not a suggestion
+
+Workers Free stops serving the whole site at 100,000 requests a day (error 1027)
+until 00:00 UTC. A sweep that costs two requests per book - one read, one write -
+spends that allowance in one pass over 8,239 books, and three passes took the
+site down for hours. Everything now goes through `POST /__meta/enrich` in
+batches of 60, so a 500-book batch costs about 20 requests and a full pass
+about 350. Never reintroduce per-book requests in a script.
+
 ### Never overwrite a passage with a failed request
 
 `fetchExcerpt()` returns `null` when the item has no usable text and `undefined`
