@@ -20,6 +20,8 @@ export interface StoredBookMeta {
   volume?: string;
   /** Extraction rules version; the sweep revisits objects below the current one. */
   detailsVersion?: number;
+  /** Rules version that produced the passage; bumping it forces re-extraction. */
+  excerptVersion?: number;
   files: { name: string; url: string; format?: string; size?: string }[];
   syncedAt: string;
 }

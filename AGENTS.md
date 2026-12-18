@@ -368,6 +368,17 @@ identifier so a page always links to the same six books. Two small queries
 (author, then up to 80 in the section) feed the ranking, and the section renders
 covers at `?w=160` instead of a placeholder icon.
 
+### Where a passage starts
+
+The first pages of a scan are the title and copyright pages, and their OCR is the
+worst in the file: "الحمد لله" arrives as "الام إن عب داف". `extractExcerpt()`
+therefore drops front-matter lines by what they say (publisher, edition, ISBN,
+phone, copyright) and then starts at the first line that is followed by more
+prose - a line needs six words, an average word length of 4.2-9 and at least ten
+glue words per thousand characters. `EXCERPT_VERSION` in the same module is
+stored on every object, so raising it re-extracts what is already there instead
+of leaving old passages in place.
+
 ### Publication facts
 
 The same sweep that stores the passage also reads

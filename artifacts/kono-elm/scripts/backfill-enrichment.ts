@@ -9,7 +9,7 @@
  * /metadata/<id>/metadata endpoint for the facts - so a full pass over the
  * catalogue costs a couple of gigabytes of bandwidth, not tens.
  */
-import { extractExcerpt, looksReadable, EXCERPT_BYTES } from '../src/lib/book-excerpt';
+import { extractExcerpt, EXCERPT_BYTES, EXCERPT_VERSION } from '../src/lib/book-excerpt';
 import { extractBookDetails, BookDetails } from '../src/lib/book-details';
 
 const BASE_URL = (process.env.BASE_URL || 'https://hudalibrary.com').replace(/\/$/, '');
@@ -175,13 +175,11 @@ async function main() {
       try {
         const stored = await readStored(row.archiveId);
         const lang: 'ar' | 'en' = row.lang === 'en' ? 'en' : 'ar';
-        const previous = typeof stored?.excerpt === 'string' ? (stored.excerpt as string) : null;
-        const hasExcerpt = Boolean(stored && 'excerpt' in stored);
         const hasDetails = stored?.detailsVersion === DETAILS_VERSION;
 
-        // A passage stored before the readability gate existed is re-examined
-        // once, so the bad ones disappear instead of sitting on the pages.
-        const excerptSettled = hasExcerpt && (previous === null || looksReadable(previous, lang));
+        // Passages carry the rules version that produced them, so a stricter
+        // extraction re-examines what is already stored instead of leaving it.
+        const excerptSettled = stored?.excerptVersion === EXCERPT_VERSION;
         if (excerptSettled && hasDetails) {
           counts.skipped++;
           continue;
@@ -207,6 +205,7 @@ async function main() {
               : await fetchExcerpt(`https://archive.org/download/${encoded}/${encoded}_djvu.txt`, lang);
           }
           payload.excerpt = excerpt;
+          payload.excerptVersion = EXCERPT_VERSION;
           if (ocrUrl && !stored?.ocrUrl) payload.ocrUrl = ocrUrl;
           if (excerpt) counts.passages++;
           else counts.empty++;
