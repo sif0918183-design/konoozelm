@@ -75,22 +75,42 @@ export function formatFileSize(size: string | number | undefined): string | unde
 }
 
 /**
- * Subject strings come from library cataloguing, complete with the vendor tag
- * ("--bibalex") and trailing punctuation. They read like a shelf label, which is
- * exactly what they are, so they are trimmed rather than rewritten.
+ * `subject` on archive.org is typed by whoever uploaded the scan, so it holds
+ * real shelf labels next to emoji, bare numbers, the uploader's own name and
+ * keyboard mash ("صثقصث"). A label is kept only when it reads like a subject:
+ * several letters, and either a phrase, the Arabic article, a common Arabic
+ * word ending, or a single Latin word of reasonable length.
  */
+function isPlausibleSubject(label: string): boolean {
+  const letters = label.match(/[\u0600-\u06FFA-Za-z]/g) || [];
+  if (letters.length < 3) return false;
+
+  const hasSpace = /\s/.test(label.trim());
+  if (hasSpace) return true;
+  if (/^ال/.test(label)) return true;
+  if (/(ة|ات|ون|ين|اء)$/.test(label)) return true;
+  return /^[A-Za-z]{4,}$/.test(label);
+}
+
 export function cleanSubjects(subjects: string[] | undefined, limit = 3): string[] {
   if (!subjects || !subjects.length) return [];
+
   const cleaned = subjects
     .map((entry) =>
       String(entry)
         .replace(/[.\-–—\s]*bibalex/gi, '')
+        .replace(/^#+\s*/, '')
         .replace(/--+/g, ' - ')
+        .replace(/[،,]\s*[-–]\s*/g, '، ')
         .replace(/\s+/g, ' ')
         .replace(/[.،,\s]+$/, '')
         .trim()
     )
-    .filter((label) => label.length >= 3 && label.length <= 60 && !/bibalex/i.test(label));
+    // "د. صالح العلي" is the uploader's name, not a shelf label.
+    .filter((label) => !/^د\.\s/.test(label))
+    .filter((label) => label.length >= 3 && label.length <= 60)
+    .filter((label) => !/bibalex/i.test(label))
+    .filter(isPlausibleSubject);
 
   // Shorter labels first, then drop any that merely repeat a longer one, so a
   // book shows "صحيح البخارى" instead of that plus the catalogue's sentence.
@@ -103,4 +123,15 @@ export function cleanSubjects(subjects: string[] | undefined, limit = 3): string
       if (!overlap) seen.push(label);
     });
   return seen.slice(0, limit);
+}
+
+/**
+ * The same field that carries a real blurb carries keyboard mash ("ثصقصث").
+ * A description needs words, not letters, before it is worth rendering.
+ */
+export function isPlausibleDescription(text: string | undefined | null): boolean {
+  if (!text) return false;
+  const trimmed = String(text).trim();
+  if (trimmed.length < 15) return false;
+  return trimmed.split(/\s+/).length >= 3;
 }

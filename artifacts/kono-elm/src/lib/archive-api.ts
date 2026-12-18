@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { normalizeYear, safeFetch } from './utils';
 import type { StoredBookMeta } from './book-meta';
+import { cleanSubjects, isPlausibleDescription } from './book-details';
 
 // Next.js exposes React's request-scoped `cache`; plain Node (scripts, tests)
 // does not, so fall back to the uncached function there.
@@ -284,10 +285,10 @@ export function bookFromStoredMeta(meta: StoredBookMeta): Book {
     identifier: meta.identifier,
     title: meta.title || 'Untitled',
     author: meta.author,
-    description: meta.description,
+    description: isPlausibleDescription(meta.description) ? meta.description : undefined,
     language: meta.language,
     imagecount: meta.pageCount,
-    subjects: meta.subjects,
+    subjects: cleanSubjects(meta.subjects, 6),
     coverImage: `/thumb/${meta.identifier}?w=640`,
     firstPageImageUrl: `/thumb/${meta.identifier}`,
     previewLink: `https://archive.org/details/${meta.identifier}`,

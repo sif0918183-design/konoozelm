@@ -378,3 +378,12 @@ publisher, date and volume. Two rules keep the card honest: values like `None`,
 leaves facts on about one book in six, so the card also shows the subjects
 (present on nine in ten) and the file size; it renders only with two rows or
 more. `detailsVersion` in the stored object lets a rules change force a re-sweep.
+
+`subject` and `description` on archive.org are free text typed by whoever
+uploaded the scan, so they carry emoji, bare numbers, the uploader's own name and
+keyboard mash ("صثقصث"). `cleanSubjects()` keeps a label only when it reads like
+a subject - several letters plus a phrase, the Arabic article, a common Arabic
+ending, or a single Latin word - and `isPlausibleDescription()` drops blurbs with
+fewer than three words. Both run at render time, so tuning them never needs a
+re-sweep, and `bookFromStoredMeta()` applies them before the client component
+receives the object.
