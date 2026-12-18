@@ -15,7 +15,7 @@ import { extractBookDetails, BookDetails } from '../src/lib/book-details';
 const BASE_URL = (process.env.BASE_URL || 'https://hudalibrary.com').replace(/\/$/, '');
 const PASSWORD = process.env.ADMIN_PASSWORD || '';
 const BATCH = Math.max(1, Number(process.env.ENRICH_BATCH || process.env.EXCERPT_BATCH || 300));
-const CONCURRENCY = 4;
+const CONCURRENCY = Number(process.env.ENRICH_CONCURRENCY || 4);
 const USER_AGENT = 'HudaLibrary-Enrichment/1.0 (+https://hudalibrary.com)';
 // Bump when the extraction rules change, so stored objects are revisited.
 const DETAILS_VERSION = 3;
