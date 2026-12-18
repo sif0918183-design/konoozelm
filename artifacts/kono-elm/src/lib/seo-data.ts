@@ -743,3 +743,101 @@ export async function getBooksByAuthor(author: string, limit: number = 10, lang:
     seoTitle: b.seo_title
   }));
 }
+
+/**
+ * Related books, ranked so a page links to the books a reader would actually
+ * want next: same author first, then titles that share subject words, then the
+ * rest of the category. Ties break on identifier so the same page always links
+ * to the same six books - a crawler that sees the list change every visit
+ * cannot tell which links matter.
+ */
+const TITLE_STOPWORDS = new Set([
+  'في', 'من', 'على', 'عن', 'إلى', 'الى', 'ال', 'أو', 'او', 'ثم', 'هذا', 'هذه', 'ذلك',
+  'التي', 'الذي', 'كتاب', 'كتب', 'شرح', 'تحقيق', 'مجلد', 'جزء', 'الجزء', 'دار',
+  'the', 'of', 'and', 'a', 'an', 'to', 'in', 'on', 'for', 'with', 'vol', 'book', 'books'
+]);
+
+function titleTokens(title: string): Set<string> {
+  const tokens = (title || '')
+    .toLowerCase()
+    .replace(/[^\u0600-\u06FFA-Za-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((token) => token.length > 2 && !TITLE_STOPWORDS.has(token));
+  return new Set(tokens);
+}
+
+function normalizeAuthor(value: string): string {
+  return (value || '')
+    .replace(/["'«».,،:;()[\]\-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+export async function getRelatedBooks(
+  book: { archiveId: string; title: string; author?: string; categorySlug?: string; category?: string },
+  limit: number = 6,
+  lang: string = 'ar'
+): Promise<SeoBook[]> {
+  if (!supabase) return [];
+
+  const toBook = (b: any): SeoBook => ({ ...b, archiveId: b.archive_id, seoTitle: b.seo_title });
+  const candidates = new Map<string, SeoBook>();
+  const collect = (rows: any[]) =>
+    (rows || []).forEach((row) => {
+      const mapped = toBook(row);
+      if (mapped.archiveId && mapped.archiveId !== book.archiveId && !candidates.has(mapped.archiveId)) {
+        candidates.set(mapped.archiveId, mapped);
+      }
+    });
+
+  try {
+    const byAuthor = book.author
+      ? await supabase
+          .from('seo_books')
+          .select('*')
+          .eq('lang', lang)
+          .eq('author', book.author)
+          .neq('archive_id', book.archiveId)
+          .order('created_at', { ascending: true })
+          .limit(limit * 3)
+      : { data: [] as any[] };
+
+    collect((byAuthor as any).data || []);
+
+    if (book.categorySlug) {
+      const byCategory = await supabase
+        .from('seo_books')
+        .select('*')
+        .eq('lang', lang)
+        .eq('category_slug', book.categorySlug)
+        .neq('archive_id', book.archiveId)
+        .order('created_at', { ascending: true })
+        .limit(80);
+      collect(byCategory.data || []);
+    }
+  } catch {
+    return [];
+  }
+
+  const wantedAuthor = normalizeAuthor(book.author || '');
+  const wantedTokens = titleTokens(book.title);
+
+  const ranked = Array.from(candidates.values()).map((row) => {
+    let score = 0;
+    if (wantedAuthor && normalizeAuthor(row.author || '') === wantedAuthor) score += 10;
+
+    const tokens = titleTokens(row.title);
+    let shared = 0;
+    wantedTokens.forEach((token) => {
+      if (tokens.has(token)) shared += 1;
+    });
+    score += Math.min(shared, 4) * 3;
+
+    if (book.categorySlug && row.category_slug === book.categorySlug) score += 1;
+    return { row, score };
+  });
+
+  ranked.sort((a, b) => b.score - a.score || (a.row.archiveId < b.row.archiveId ? -1 : 1));
+  return ranked.slice(0, limit).map((entry) => entry.row);
+}

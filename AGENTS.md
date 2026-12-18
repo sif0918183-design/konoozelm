@@ -359,3 +359,11 @@ catalogue passes; the rest store `null` and simply do not show the section.
 Cursors live in KV under `warm:cursor`, `excerpt:cursor` and
 `meta-backfill:cursor`; `/__meta/cursor?name=` only accepts those three names and
 falls back to the metadata cursor for anything else.
+
+## Related books (`getRelatedBooks` in `src/lib/seo-data.ts`)
+
+Ranked, not "the first twelve in the category". Score = same author (10) +
+shared title words (3 each, capped at 4) + same section (1); ties break on
+identifier so a page always links to the same six books. Two small queries
+(author, then up to 80 in the section) feed the ranking, and the section renders
+covers at `?w=160` instead of a placeholder icon.

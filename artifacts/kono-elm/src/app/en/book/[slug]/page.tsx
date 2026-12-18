@@ -2,7 +2,7 @@ import { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen, User, Tag, ChevronLeft, Book as BookIcon, Sparkles, Globe, HelpCircle } from 'lucide-react';
-import { getCategories, getBookByArchiveId, getBooksByCategory, getBooksByAuthor, getBookBySlug, getBookBySuffix, getRecentBooks, saveSeoBook, saveCategory } from '@/lib/seo-data';
+import { getCategories, getBookByArchiveId, getRelatedBooks, getBooksByAuthor, getBookBySlug, getBookBySuffix, getRecentBooks, saveSeoBook, saveCategory } from '@/lib/seo-data';
 import { getBookDetails, getBookFiles, getStoredBookMeta, bookFromStoredMeta } from '@/lib/archive-api';
 import BookCard from '@/components/BookCard';
 
@@ -249,8 +249,13 @@ export default async function EnglishBookPage({ params }: Props) {
   }
 
   // Internal Links - Restricted to same category as requested
-  const otherBooks = await getBooksByCategory(categorySlug, displayCategory, 12, lang)
-    .then(books => books.filter(b => b.archiveId !== finalArchiveId));
+  // Ranked, not "the first twelve in the category": same author, then shared
+  // subject words, then the rest of the section.
+  const relatedBooks = await getRelatedBooks(
+    { archiveId: finalArchiveId, title: displayTitle, author: displayAuthor, categorySlug },
+    6,
+    'en'
+  );
 
   const bookFiles = archiveBook?.files?.length ? archiveBook.files : await getBookFiles(finalArchiveId);
   const headerCategories = await getCategories(lang).catch(() => []);
@@ -470,21 +475,27 @@ export default async function EnglishBookPage({ params }: Props) {
               </div>
 
               {/* Internal Linking: Related Content */}
-              {otherBooks.length > 0 && (
+              {relatedBooks.length > 0 && (
                 <section className="pt-12 border-t border-gray-100">
                   <h3 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
                     <Sparkles className="w-5 h-5 text-gold-500" />
-                    {lang === 'en' ? 'You May Also Like' : 'قد يعجبك أيضاً'}
+                    {lang === 'en' ? 'Related Books' : 'قد يعجبك أيضاً'}
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {otherBooks.map(book => (
+                    {relatedBooks.map(book => (
                       <Link
                         key={book.archiveId}
                         href={`/en/book/${encodeURIComponent(getShortSlug(book.title, book.archiveId, lang))}`}
                         className="group p-4 bg-gray-50 rounded-2xl hover:bg-white hover:shadow-md border border-transparent hover:border-gold-200 transition-all flex items-center gap-4"
                       >
-                        <div className="w-12 h-16 bg-white rounded-lg flex items-center justify-center border border-gray-100 flex-shrink-0">
-                          <BookIcon className="w-6 h-6 text-primary-300 group-hover:text-gold-500 transition-colors" />
+                        <div className="w-12 h-16 bg-white rounded-lg overflow-hidden border border-gray-100 flex-shrink-0">
+                          <img
+                            src={`/thumb/${book.archiveId}?w=160`}
+                            alt={book.title}
+                            loading="lazy"
+                            decoding="async"
+                            className="h-full w-full object-cover"
+                          />
                         </div>
                         <div className="min-w-0 flex-1">
                           <h4 className="font-bold text-gray-900 group-hover:text-primary-900 transition-colors line-clamp-4 break-words leading-snug" title={book.title}>
