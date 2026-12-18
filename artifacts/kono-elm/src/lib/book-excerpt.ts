@@ -26,7 +26,7 @@ const FRONT_MATTER = [
   /الناشر(?:\s|$)/,
   /©/,
   /(?:^|\s)(?:table of contents|contents)(?:\s|$)/i,
-  /copyright|all rights reserved|permission is granted|published by|printed in/i,
+  /copyright|all rights reserved|permission|reserved|reproduced|retrieval system|published by|printed by|printed in/i,
   /library of congress|isbn|catalog(?:ue|ing) card/i,
   /^(?:فهرس|المحتويات)(?:\s|$)/
 ];
