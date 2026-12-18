@@ -27,8 +27,23 @@ const FRONT_MATTER = [
   /©/,
   /(?:^|\s)(?:table of contents|contents)(?:\s|$)/i,
   /copyright|all rights reserved|permission|reserved|reproduced|retrieval system|published by|printed by|printed in/i,
-  /library of congress|isbn|catalog(?:ue|ing) card/i,
-  /^(?:فهرس|المحتويات)(?:\s|$)/
+  /library of congress|british library|isbn|catalog(?:ue|ing) (?:card|record)/i,
+  /^(?:فهرس|المحتويات)(?:\s|$)/,
+  // Author biographies sit on the back cover and read like prose, so they are
+  // recognised by the sentences that only a biography contains.
+  /^و?[ُ]?لد (?:في|سنة|عام|بمدينة)/,
+  /^تلقى (?:تعليمه|دراسته|علومه)/,
+  /^حصل على (?:الشهادة|الماجستير|الدكتوراه|الإجازة|البكالوريوس|دبلوم)/,
+  /^عمل (?:أستاذ|مدرس|محاضر|مفتش|قاض|إمام|خطيب)/,
+  /^(?:عضو|رئيس|نائب رئيس|أمين|أمين عام|مقرر) (?:المجلس|مجلس|اللجنة|لجنة|مجمع|رابطة|الجمعية|جمعية|المعهد|معهد|الهيئة|هيئة)/,
+  /^(?:الرئيس|الأمين العام|الوكيل) (?:الحالي|السابق|العام)/,
+  /^له (?:عدة|العديد|من|أكثر من) (?:مؤلفات|كتب|أبحاث|دراسات)/,
+  /^من (?:مؤلفاته|كتبه|أعماله|آثاره)/,
+  /^حقق (?:كتاب|كتب)/,
+  /^(?:شارك|أسهم|ساهم) (?:بتأسيس|في تأسيس)/,
+  /^(?:language editing|translated by|translation|edited by|revised by|proofread by)\b/i,
+  /^(?:نشرت الطبعة الأصلية|هذه الترجمة|ترجمة:|مراجعة:|تحرير:)/,
+  /^(?:he was born|born in|he received|he obtained|he studied|he graduated|he worked as|he is the author|author of|professor of|dr\.)/i
 ];
 
 function isFrontMatter(line: string): boolean {
@@ -119,9 +134,37 @@ export function extractExcerpt(raw: string, lang: 'ar' | 'en' = 'ar', limit = MA
     excerpt = (cut > MIN_EXCERPT ? head.slice(0, cut + 1) : head).trim();
   }
 
-  return looksReadable(excerpt, lang) ? excerpt : undefined;
+  if (!looksReadable(excerpt, lang)) return undefined;
+
+  // A passage can run off the end of the good pages into the scanner's worst
+  // output. Cut the tail back to the last chunk that still reads.
+  const chunks: string[] = [];
+  for (let at = 0; at < excerpt.length; at += 400) chunks.push(excerpt.slice(at, at + 400));
+  while (chunks.length > 1 && !readsLoose(chunks[chunks.length - 1], lang)) chunks.pop();
+  const trimmed = chunks.join('').trim();
+  return trimmed.length >= MIN_EXCERPT ? trimmed : undefined;
+}
+
+/** Looser than looksReadable: judges one chunk, not a whole passage. */
+function readsLoose(text: string, lang: 'ar' | 'en'): boolean {
+  const tokens = text.split(/\s+/).filter(Boolean);
+  if (tokens.length < 15) return true;
+  const average = tokens.reduce((total, token) => total + token.length, 0) / tokens.length;
+  if (average < 3.6 || average > 9) return false;
+  return stopDensity(text, lang) >= 8;
 }
 
 export const EXCERPT_BYTES = 16000;
 /** Bump when the extraction rules change, so stored passages are re-examined. */
 export const EXCERPT_VERSION = 2;
+
+/**
+ * A stored passage is worth re-extracting when it opens on front matter or
+ * biography, or when it runs off into the scanner's worst pages.
+ */
+export function needsRepair(excerpt: string, lang: 'ar' | 'en'): boolean {
+  if (!excerpt) return false;
+  const head = excerpt.slice(0, 90);
+  if (FRONT_MATTER.some((pattern) => pattern.test(head))) return true;
+  return !readsLoose(excerpt.slice(-250), lang);
+}

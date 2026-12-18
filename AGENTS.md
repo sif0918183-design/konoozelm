@@ -379,6 +379,18 @@ glue words per thousand characters. `EXCERPT_VERSION` in the same module is
 stored on every object, so raising it re-extracts what is already there instead
 of leaving old passages in place.
 
+### Never overwrite a passage with a failed request
+
+`fetchExcerpt()` returns `null` when the item has no usable text and `undefined`
+when the request itself failed (throttling, timeout, 5xx). The sweep stores
+nothing on `undefined`, because writing null there deletes a good passage: an
+early repair run lost passages for roughly one book in fifteen while archive.org
+was throttling. One retry after 700 ms covers most throttles.
+
+`REPAIR=1` re-extracts only the passages the current rules would reject
+(`needsRepair`), and `REFILL_MISSING=1` retries books that ended with no passage,
+so tightening the rules never costs a full sweep.
+
 ### Publication facts
 
 The same sweep that stores the passage also reads

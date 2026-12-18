@@ -9,7 +9,7 @@
  * /metadata/<id>/metadata endpoint for the facts - so a full pass over the
  * catalogue costs a couple of gigabytes of bandwidth, not tens.
  */
-import { extractExcerpt, EXCERPT_BYTES, EXCERPT_VERSION } from '../src/lib/book-excerpt';
+import { extractExcerpt, needsRepair, EXCERPT_BYTES, EXCERPT_VERSION } from '../src/lib/book-excerpt';
 import { extractBookDetails, BookDetails } from '../src/lib/book-details';
 
 const BASE_URL = (process.env.BASE_URL || 'https://hudalibrary.com').replace(/\/$/, '');
@@ -140,18 +140,32 @@ async function findOcrUrl(identifier: string): Promise<string | undefined> {
   }
 }
 
-async function fetchExcerpt(url: string, lang: 'ar' | 'en'): Promise<string | null> {
+/**
+ * `null` means the item has no usable text; `undefined` means the request
+ * itself failed. Overwriting a good passage with a transient failure is data
+ * loss, so the caller stores nothing when this returns undefined.
+ */
+async function fetchExcerptOnce(url: string, lang: 'ar' | 'en'): Promise<string | null | undefined> {
   try {
     const response = await fetch(url, {
       headers: { Range: `bytes=0-${EXCERPT_BYTES - 1}`, 'User-Agent': USER_AGENT },
       redirect: 'follow',
       signal: AbortSignal.timeout(30000)
     });
-    if (!response.ok) return null;
+    if (response.status === 404 || response.status === 403) return null;
+    if (!response.ok) return undefined;
     return extractExcerpt(await readHead(response), lang) || null;
   } catch {
-    return null;
+    return undefined;
   }
+}
+
+/** archive.org throttles bursts; one retry turns most of them into answers. */
+async function fetchExcerpt(url: string, lang: 'ar' | 'en'): Promise<string | null | undefined> {
+  const first = await fetchExcerptOnce(url, lang);
+  if (first !== undefined) return first;
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  return fetchExcerptOnce(url, lang);
 }
 
 async function main() {
@@ -179,7 +193,15 @@ async function main() {
 
         // Passages carry the rules version that produced them, so a stricter
         // extraction re-examines what is already stored instead of leaving it.
-        const excerptSettled = stored?.excerptVersion === EXCERPT_VERSION;
+        // REPAIR=1 re-examines only the passages the rules would now reject,
+        // so a stricter gate does not cost a full sweep of the catalogue.
+        const repair = process.env.REPAIR === '1';
+        const suspect =
+          repair && typeof stored?.excerpt === 'string' && needsRepair(stored.excerpt, lang);
+        const refill = process.env.REFILL_MISSING === '1';
+        const missing = refill && stored?.excerptVersion === EXCERPT_VERSION && !stored?.excerpt;
+        const excerptSettled =
+          stored?.excerptVersion === EXCERPT_VERSION && !suspect && !missing;
         if (excerptSettled && hasDetails) {
           counts.skipped++;
           continue;
@@ -204,11 +226,16 @@ async function main() {
               ? await fetchExcerpt(ocrUrl, lang)
               : await fetchExcerpt(`https://archive.org/download/${encoded}/${encoded}_djvu.txt`, lang);
           }
-          payload.excerpt = excerpt;
-          payload.excerptVersion = EXCERPT_VERSION;
-          if (ocrUrl && !stored?.ocrUrl) payload.ocrUrl = ocrUrl;
-          if (excerpt) counts.passages++;
-          else counts.empty++;
+          if (excerpt === undefined) {
+            // The request failed; leave whatever is stored in place to retry.
+            counts.error++;
+          } else {
+            payload.excerpt = excerpt;
+            payload.excerptVersion = EXCERPT_VERSION;
+            if (ocrUrl && !stored?.ocrUrl) payload.ocrUrl = ocrUrl;
+            if (excerpt) counts.passages++;
+            else counts.empty++;
+          }
         }
 
         await store(row.archiveId, payload);
