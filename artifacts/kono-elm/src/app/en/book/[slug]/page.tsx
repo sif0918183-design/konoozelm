@@ -2,7 +2,7 @@ import { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen, User, Tag, ChevronLeft, Book as BookIcon, Sparkles, Globe, HelpCircle } from 'lucide-react';
-import { getCategories, getBookByArchiveId, getRelatedBooks, getBooksByAuthor, getBookBySlug, getBookBySuffix, getRecentBooks, saveSeoBook, saveCategory } from '@/lib/seo-data';
+import { hasAuthorRecord, getCategories, getBookByArchiveId, getRelatedBooks, getBooksByAuthor, getBookBySlug, getBookBySuffix, getRecentBooks, saveSeoBook, saveCategory } from '@/lib/seo-data';
 import type { StoredBookMeta } from '@/lib/book-meta';
 import { cleanSubjects, formatFileSize } from '@/lib/book-details';
 import { getBookDetails, getBookFiles, getStoredBookMeta, bookFromStoredMeta } from '@/lib/archive-api';
@@ -228,6 +228,7 @@ export default async function EnglishBookPage({ params }: Props) {
   const displayAuthor = seoBook?.author || archiveBook?.author || 'Unknown';
   const hasAuthor = !isAuthorUnknown(displayAuthor);
   const authorSlug = generateEnglishSlug(displayAuthor);
+  const authorPageExists = hasAuthor ? await hasAuthorRecord(authorSlug, 'en') : false;
   const displayCategory = seoBook?.category || '';
   const categorySlug = seoBook?.category_slug || (displayCategory ? generateEnglishSlug(displayCategory) : '');
 
@@ -407,7 +408,7 @@ export default async function EnglishBookPage({ params }: Props) {
               )}
 
               <div className="space-y-4">
-                {hasAuthor && (
+                {hasAuthor && authorPageExists && (
                   <Link href={`/en/author/${authorSlug}`} className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl hover:bg-gold-50 transition-colors">
                     <User className="w-5 h-5 text-gold-600" />
                     <div>
@@ -415,6 +416,15 @@ export default async function EnglishBookPage({ params }: Props) {
                       <p className="font-bold text-gray-900">{displayAuthor}</p>
                     </div>
                   </Link>
+                )}
+                {hasAuthor && !authorPageExists && (
+                  <div className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl">
+                    <User className="w-5 h-5 text-gold-600" />
+                    <div>
+                      <p className="text-xs text-gray-400">{t.author}</p>
+                      <p className="font-bold text-gray-900">{displayAuthor}</p>
+                    </div>
+                  </div>
                 )}
                 <Link href={`/en/${categorySlug}`} className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl hover:bg-gold-50 transition-colors">
                   <Tag className="w-5 h-5 text-gold-600" />

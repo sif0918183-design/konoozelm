@@ -45,7 +45,7 @@ export default async function AuthorPage({ params }: Props) {
 
   if (!author) notFound();
 
-  const books = await getBooksByAuthor(author.name);
+  const books = await getBooksByAuthor(author.name, 200);
 
   return (
     <div className="min-h-screen bg-[#fcfcf8] font-tajawal" dir="rtl">

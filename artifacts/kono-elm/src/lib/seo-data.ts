@@ -46,11 +46,13 @@ export interface Author {
 export async function getSeoBooksAfter(
   after: number,
   limit: number
-): Promise<{ id: number; archiveId: string; lang: string; slug: string; newSlug: string | null }[]> {
+): Promise<
+  { id: number; archiveId: string; lang: string; slug: string; newSlug: string | null; author: string | null; title: string }[]
+> {
   if (!supabase) return [];
   const { data, error } = await supabase
     .from('seo_books')
-    .select('id, archive_id, lang, slug, new_slug')
+    .select('id, archive_id, lang, slug, new_slug, author, title')
     .gt('id', after)
     .order('id', { ascending: true })
     .limit(Math.min(Math.max(limit, 1), 500));
@@ -61,7 +63,9 @@ export async function getSeoBooksAfter(
     archiveId: row.archive_id,
     lang: row.lang,
     slug: row.slug,
-    newSlug: row.new_slug
+    newSlug: row.new_slug,
+    author: row.author || null,
+    title: row.title || ''
   }));
 }
 
@@ -385,6 +389,22 @@ export async function getAuthorBySlug(slug: string, lang: string = 'ar'): Promis
 
   if (error) return undefined;
   return data;
+}
+
+/**
+ * Book pages link to an author only when that author has a page. The catalogue
+ * stores whatever archive.org supplied in `author`, which is often the uploader
+ * account, so a link to every name would fill the site with empty pages.
+ */
+export async function hasAuthorRecord(slug: string, lang: string = 'ar'): Promise<boolean> {
+  if (!supabase || !slug) return false;
+  const { data, error } = await supabase
+    .from('seo_authors')
+    .select('slug')
+    .eq('slug', slug)
+    .eq('lang', lang)
+    .maybeSingle();
+  return !error && Boolean(data);
 }
 
 export async function saveAuthor(author: Author) {
