@@ -69,6 +69,54 @@ export async function getSeoBooksAfter(
   }));
 }
 
+export interface SitemapBook {
+  archiveId: string;
+  title: string;
+  slug: string;
+  new_slug: string | null;
+  created_at?: string;
+}
+
+/**
+ * The sitemap prints four fields per book. Selecting them alone instead of `*`
+ * keeps the whole catalogue under a few hundred kilobytes of egress per build;
+ * the description column alone was most of the weight.
+ */
+export async function getSitemapBooks(lang: string = 'ar'): Promise<SitemapBook[]> {
+  if (!supabase) return [];
+
+  const pageSize = 1000;
+  const books: SitemapBook[] = [];
+
+  for (let page = 0; ; page++) {
+    const { data, error } = await supabase
+      .from('seo_books')
+      .select('archive_id, title, slug, new_slug, created_at')
+      .eq('lang', lang)
+      .order('created_at', { ascending: false })
+      .range(page * pageSize, page * pageSize + pageSize - 1);
+
+    if (error) {
+      console.error('[getSitemapBooks] Supabase error:', error);
+      throw error;
+    }
+    if (!data || data.length === 0) break;
+
+    for (const row of data as any[]) {
+      books.push({
+        archiveId: row.archive_id,
+        title: row.title || '',
+        slug: row.slug || '',
+        new_slug: row.new_slug || null,
+        created_at: row.created_at
+      });
+    }
+    if (data.length < pageSize) break;
+  }
+
+  return books;
+}
+
 export async function getSeoBooks(lang: string = 'ar', maxRows?: number): Promise<SeoBook[]> {
   if (!supabase) return [];
 
@@ -653,7 +701,7 @@ export async function getBooksByCategoryPage(
 
   const { data, error, count } = await supabase
     .from('seo_books')
-    .select('*', { count: 'exact' })
+    .select('archive_id, title, author, slug, new_slug, category_slug, lang, created_at', { count: 'exact' })
     .eq('category_slug', categorySlug)
     .eq('lang', lang)
     .order('created_at', { ascending: true })

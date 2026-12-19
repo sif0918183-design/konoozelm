@@ -1,4 +1,4 @@
-import { getSeoBooks, getCategories, getAuthors } from '@/lib/seo-data';
+import { getSitemapBooks, getCategories, getAuthors } from '@/lib/seo-data';
 import { getShortSlug } from '@/lib/slug-utils';
 import { getSiteUrl } from '@/lib/utils';
 import { CURATED_AUTHORS } from '@/data/curated-authors';
@@ -20,10 +20,10 @@ export async function GET() {
   const BASE_URL = getSiteUrl();
 
   const [arBooks, arCategories, arAuthors, enBooks, enCategories, enAuthors] = await Promise.all([
-    getSeoBooks('ar'),
+    getSitemapBooks('ar'),
     getCategories('ar'),
     getAuthors('ar'),
-    getSeoBooks('en'),
+    getSitemapBooks('en'),
     getCategories('en'),
     getAuthors('en')
   ]);
