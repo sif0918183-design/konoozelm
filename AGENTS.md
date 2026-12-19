@@ -379,15 +379,16 @@ glue words per thousand characters. `EXCERPT_VERSION` in the same module is
 stored on every object, so raising it re-extracts what is already there instead
 of leaving old passages in place.
 
-### Author pages are built from a screened list, never from the raw column
+### Author pages come from a reviewed list, never from the raw column
 
 The catalogue's `author` column holds whatever archive.org's `creator` said,
 which is usually the uploader account ("Yedali", "Free_Islamic_Books") and
-sometimes a publisher or a subject. `looksLikePersonName` in
-`src/lib/author-names.ts` screens those out, and `scripts/build-authors.ts`
-creates records only for names on three or more books. Book pages check
-`hasAuthorRecord` before linking, so a name without a page renders as text
-instead of a link to a 404.
+sometimes a publisher or a title. `src/data/curated-authors.ts` therefore names
+the 22 authors who get a page, together with the exact catalogue strings that
+belong to each; `findCuratedAuthor` decides whether a book links to an author
+page or shows the name as text. Add an author by adding the strings the
+catalogue uses for them, and run `scripts/report-authors.ts` after a sweep to
+see whether a renamed spelling dropped books from a page.
 
 ### The daily request allowance is a budget, not a suggestion
 
