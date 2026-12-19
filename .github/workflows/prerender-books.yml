@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       limit:
-        description: Maximum pages to render in this run
+        description: Maximum pages to render in this run (the cap only limits missing pages, so a high value is safe)
         type: string
-        default: '400'
+        default: '9000'
 
 permissions:
   contents: read
@@ -35,7 +35,7 @@ jobs:
       PRERENDER_META_BASE: https://hudalibrary.com
       SITE_URL: https://hudalibrary.com
       PRERENDER_ORIGIN: http://127.0.0.1:3000
-      PRERENDER_LIMIT: ${{ inputs.limit || '400' }}
+      PRERENDER_LIMIT: ${{ inputs.limit || '9000' }}
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - name: Check credentials
