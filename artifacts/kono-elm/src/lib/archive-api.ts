@@ -276,7 +276,19 @@ export async function getStoredBookMeta(identifier: string): Promise<StoredBookM
     if (!object) return null;
     return JSON.parse(await object.text()) as StoredBookMeta;
   } catch {
-    return null;
+    // Outside a Worker there is no R2 binding. The prerender job runs Next in
+    // Node, so it reads the same object through the Worker's public endpoint;
+    // without this the stored copy would be skipped and every page would fall
+    // back to a multi-megabyte archive.org read.
+    const base = process.env.PRERENDER_META_BASE;
+    if (!base) return null;
+    try {
+      const response = await fetch(`${base.replace(/\/$/, '')}/book-meta/${encodeURIComponent(identifier)}`);
+      if (!response.ok) return null;
+      return (await response.json()) as StoredBookMeta;
+    } catch {
+      return null;
+    }
   }
 }
 

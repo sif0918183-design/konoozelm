@@ -307,17 +307,39 @@ Supabase is deliberately not used for this: no schema change was possible from
 the app, and keeping the blobs out of `seo_books` keeps the 500 MB free tier
 untouched. Never add these blobs to a `select('*')` list query.
 
-## Book pages are rendered ahead of the crawler
+## Book pages are prerendered in Actions and served from R2
 
-`scripts/warm-book-pages.ts` requests book pages in id order so the expensive
-first render happens on a GitHub runner instead of on Googlebot. It only warms
-books the metadata sweep has already reached (`/__meta/cursor?name=warm` vs
-`/__meta/cursor`), because a page without stored metadata still parses
-archive.org and costs 70 ms.
+A cold book page costs about **54 ms of CPU**. The Workers free plan allows
+**10 ms per request**, so Cloudflare kills the render and answers `503` with
+`error code: 1102`. That is the whole explanation for the intermittent 503s:
+a cached page never renders and always answers 200; a cold one usually dies.
+Retries sometimes pass only because the cost hovers around the limit.
 
-Measured on one page: first render **54 ms CPU**, every later request **8 ms**
-(served from the ISR cache in R2), and a hit in the colo's edge cache returns
-without invoking the Worker at all. 150 pages take about 90 seconds.
+Warming the edge cache by requesting the page cannot work on this plan, because
+the warm request is the render that fails. The page has to be rendered where no
+CPU budget applies:
+
+- `.github/workflows/prerender-books.yml` runs daily, builds Next, serves it on
+  `127.0.0.1:3000`, and runs `scripts/prerender-books.ts`.
+- The script reads the catalogue in three columns (`lang, slug, new_slug`), lists
+  what R2 already holds through `GET /__meta/prerender`, and renders only the
+  missing pages. A daily run after the first pass is minutes and a couple of
+  megabytes of egress.
+- Finished HTML is posted to `POST /__meta/prerender?key=…` (admin token) and
+  stored under `prerender/<lang>/<slug>.html`.
+- `worker.ts` serves that object before any render, so a request costs one R2
+  read and the CPU budget stops mattering. Missing objects fall back to the
+  normal render path.
+
+`PRERENDER_META_BASE` makes `getStoredBookMeta()` read `/book-meta/<id>` over
+HTTP when it runs outside a Worker, so the Actions render produces the same
+page the Worker would have produced instead of falling back to archive.org.
+
+The workflow needs two repository secrets: `ADMIN_PASSWORD` (already used by the
+sweep) and `SUPABASE_SERVICE_ROLE_KEY`. Without them it warns and exits clean.
+
+`scripts/warm-book-pages.ts` is the older edge-warming attempt and still runs at
+the end of `auto-add-books.yml`; it is superseded by the prerender job.
 
 The cursors live in KV, which is eventually consistent for about a minute: a
 stale read only re-processes a few books, never loses one.

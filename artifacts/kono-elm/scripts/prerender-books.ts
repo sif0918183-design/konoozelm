@@ -1,0 +1,145 @@
+/**
+ * Renders book pages to R2 so a request costs one object read instead of a
+ * render.
+ *
+ * The Worker runs on a ten-millisecond CPU budget and a cold book page exceeds
+ * it, which is what Cloudflare reports as error 1102. This script runs in GitHub
+ * Actions where no such budget exists: it starts the Next server locally, walks
+ * the catalogue, renders only the pages that are not stored yet, and hands each
+ * finished page to the Worker for storage.
+ *
+ * Reads the catalogue in three narrow columns and never touches Supabase from
+ * the request path, so the free plan's egress allowance stays intact.
+ */
+
+const SUPABASE_URL =
+  process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://ngguypbttfbgragcldxo.supabase.co';
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '';
+const ORIGIN = (process.env.PRERENDER_ORIGIN || 'http://127.0.0.1:3000').replace(/\/$/, '');
+const SITE = (process.env.SITE_URL || 'https://hudalibrary.com').replace(/\/$/, '');
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const LIMIT = Number(process.env.PRERENDER_LIMIT || 300);
+const PAGE_SIZE = 1000;
+
+interface BookRef {
+  lang: string;
+  slug: string;
+  newSlug: string | null;
+}
+
+function fail(message: string): never {
+  console.error(`prerender: ${message}`);
+  process.exit(1);
+}
+
+async function catalogue(): Promise<BookRef[]> {
+  const books: BookRef[] = [];
+
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const response = await fetch(
+      `${SUPABASE_URL}/rest/v1/seo_books?select=lang,slug,new_slug&order=id.asc&limit=${PAGE_SIZE}&offset=${offset}`,
+      { headers: { apikey: SUPABASE_KEY, authorization: `Bearer ${SUPABASE_KEY}` } }
+    );
+    if (!response.ok) fail(`catalogue read failed: ${response.status} ${await response.text()}`);
+
+    const rows = (await response.json()) as { lang: string; slug: string; new_slug: string | null }[];
+    if (rows.length === 0) break;
+
+    for (const row of rows) {
+      const slug = row.new_slug || row.slug;
+      if (slug) books.push({ lang: row.lang === 'en' ? 'en' : 'ar', slug, newSlug: row.new_slug });
+    }
+    if (rows.length < PAGE_SIZE) break;
+  }
+
+  return books;
+}
+
+async function storedKeys(): Promise<Set<string>> {
+  const keys = new Set<string>();
+  let cursor: string | null = null;
+
+  do {
+    const url = new URL(`${SITE}/__meta/prerender`);
+    url.searchParams.set('prefix', 'prerender/');
+    if (cursor) url.searchParams.set('cursor', cursor);
+
+    const response = await fetch(url, { headers: { 'x-admin-token': ADMIN_PASSWORD } });
+    if (!response.ok) fail(`key listing failed: ${response.status} ${await response.text()}`);
+
+    const body = (await response.json()) as { keys: string[]; cursor: string | null };
+    body.keys.forEach((key) => keys.add(key));
+    cursor = body.cursor;
+  } while (cursor);
+
+  return keys;
+}
+
+function pagePath(book: BookRef): string {
+  const prefix = book.lang === 'en' ? '/en/book/' : '/book/';
+  return prefix + encodeURIComponent(book.slug);
+}
+
+function storageKey(book: BookRef): string {
+  return `prerender/${book.lang}/${book.slug}.html`;
+}
+
+async function store(key: string, html: string): Promise<void> {
+  const response = await fetch(
+    `${SITE}/__meta/prerender?key=${encodeURIComponent(key)}`,
+    {
+      method: 'POST',
+      headers: { 'x-admin-token': ADMIN_PASSWORD, 'content-type': 'text/html; charset=utf-8' },
+      body: html
+    }
+  );
+  if (!response.ok) fail(`store failed for ${key}: ${response.status} ${await response.text()}`);
+}
+
+async function main(): Promise<void> {
+  if (!SUPABASE_KEY) fail('SUPABASE_SERVICE_ROLE_KEY or SUPABASE_ANON_KEY is required');
+  if (!ADMIN_PASSWORD) fail('ADMIN_PASSWORD is required');
+
+  const books = await catalogue();
+  const existing = await storedKeys();
+  const missing = books.filter((book) => !existing.has(storageKey(book)));
+
+  console.log(
+    `prerender: ${books.length} books, ${existing.size} stored, ${missing.length} missing, rendering up to ${LIMIT}`
+  );
+
+  let rendered = 0;
+  let failed = 0;
+
+  for (const book of missing.slice(0, LIMIT)) {
+    const url = ORIGIN + pagePath(book);
+    try {
+      const response = await fetch(url, { headers: { accept: 'text/html' } });
+      if (!response.ok) {
+        failed += 1;
+        console.warn(`  skip ${response.status} ${book.slug}`);
+        continue;
+      }
+
+      const html = await response.text();
+      if (!html.includes('</html>')) {
+        failed += 1;
+        console.warn(`  skip incomplete ${book.slug}`);
+        continue;
+      }
+
+      await store(storageKey(book), html);
+      rendered += 1;
+      if (rendered % 25 === 0) console.log(`  rendered ${rendered}`);
+    } catch (error) {
+      failed += 1;
+      console.warn(`  error ${book.slug}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  console.log(`prerender: done, ${rendered} stored, ${failed} failed, ${missing.length - rendered} left for later`);
+}
+
+main().catch((error) => fail(error instanceof Error ? error.message : String(error)));
+
+export {};

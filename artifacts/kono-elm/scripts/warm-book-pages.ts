@@ -135,3 +135,5 @@ main().catch((error) => {
   console.error('warmup failed:', error);
   process.exit(1);
 });
+
+export {};

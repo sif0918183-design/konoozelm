@@ -205,6 +205,79 @@ async function imageProxy(request: Request, url: URL, ctx: ExecutionContext, thu
 }
 
 
+const PRERENDER_PATH = '/__meta/prerender';
+const PRERENDER_KEY_PREFIX = 'prerender/';
+
+/**
+ * A book page renders past the plan's ten-millisecond CPU budget on a cold
+ * cache, and Cloudflare answers 1102 instead of the page. The build workflow
+ * renders each page outside the Worker and parks the finished HTML here, so a
+ * request is one object read instead of a render.
+ */
+function prerenderKey(pathname: string): string | null {
+  const match = pathname.match(/^\/(en\/)?book\/(.+)$/);
+  if (!match) return null;
+  let slug: string;
+  try {
+    slug = decodeURIComponent(match[2]);
+  } catch {
+    return null;
+  }
+  if (!slug || slug.includes('/')) return null;
+  return `${PRERENDER_KEY_PREFIX}${match[1] ? 'en' : 'ar'}/${slug}.html`;
+}
+
+async function servePrerendered(url: URL, env: Env): Promise<Response | null> {
+  const key = prerenderKey(url.pathname);
+  if (!key) return null;
+
+  const object = await env.NEXT_INC_CACHE_R2_BUCKET.get(key).catch(() => null);
+  if (!object) return null;
+
+  return new Response(object.body, {
+    status: 200,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'public, max-age=0, s-maxage=21600, stale-while-revalidate=86400',
+      'x-huda-source': 'r2'
+    }
+  });
+}
+
+async function prerenderStoreHandler(request: Request, url: URL, env: Env): Promise<Response> {
+  if (!env.ADMIN_PASSWORD || request.headers.get('x-admin-token') !== env.ADMIN_PASSWORD) {
+    return new Response('unauthorized', { status: 401 });
+  }
+
+  if (request.method === 'GET') {
+    const prefix = url.searchParams.get('prefix') || PRERENDER_KEY_PREFIX;
+    const listed = await env.NEXT_INC_CACHE_R2_BUCKET.list({
+      prefix,
+      limit: 1000,
+      cursor: url.searchParams.get('cursor') || undefined
+    });
+    return Response.json({
+      keys: listed.objects.map((object) => object.key),
+      cursor: listed.truncated ? listed.cursor : null
+    });
+  }
+
+  if (request.method === 'POST') {
+    const key = url.searchParams.get('key');
+    if (!key || !key.startsWith(PRERENDER_KEY_PREFIX) || key.includes('..')) {
+      return new Response('bad key', { status: 400 });
+    }
+    const body = await request.text();
+    if (!body || body.length > 2_000_000) return new Response('bad payload', { status: 413 });
+    await env.NEXT_INC_CACHE_R2_BUCKET.put(key, body, {
+      httpMetadata: { contentType: 'text/html; charset=utf-8' }
+    });
+    return new Response('ok');
+  }
+
+  return new Response('method not allowed', { status: 405 });
+}
+
 const NOT_CACHEABLE = /^\/(api\/|admin|_next\/|cover\/|thumb\/)/;
 
 /**
@@ -225,6 +298,9 @@ async function htmlCache(request: Request, url: URL, env: Env, ctx: ExecutionCon
   const key = new Request(url.toString(), { method: 'GET' });
   const hit = await cache.match(key);
   if (hit) return hit;
+
+  const prerendered = await servePrerendered(url, env);
+  if (prerendered) return prerendered;
 
   let response: Response;
   try {
@@ -376,6 +452,9 @@ async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): 
   }
   if (url.pathname.startsWith(THUMB_PREFIX)) {
     return imageProxy(request, url, ctx, true);
+  }
+  if (url.pathname.startsWith(PRERENDER_PATH)) {
+    return prerenderStoreHandler(request, url, env);
   }
   if (url.pathname.startsWith(BOOK_META_PREFIX)) {
     return bookMetaHandler(request, url, env);

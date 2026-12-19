@@ -1,0 +1,90 @@
+name: Prerender book pages
+
+# The Worker has ten milliseconds of CPU per request, and a cold book page needs
+# more than that, so Cloudflare answers 1102 and the crawler gets nothing. This
+# job renders the pages where that budget does not exist and hands the finished
+# HTML to the Worker, which stores it in R2 and serves it as one object read.
+#
+# Only pages missing from R2 are rendered, so a daily run after the first pass
+# costs a few minutes and a couple of megabytes of Supabase egress.
+on:
+  schedule:
+    - cron: '15 2 * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: Maximum pages to render in this run
+        type: string
+        default: '400'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prerender-books
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://ngguypbttfbgragcldxo.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+      PRERENDER_META_BASE: https://hudalibrary.com
+      SITE_URL: https://hudalibrary.com
+      PRERENDER_ORIGIN: http://127.0.0.1:3000
+      PRERENDER_LIMIT: ${{ inputs.limit || '400' }}
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Check credentials
+        id: check
+        run: |
+          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ] || [ -z "$ADMIN_PASSWORD" ]; then
+            echo "::warning::SUPABASE_SERVICE_ROLE_KEY and ADMIN_PASSWORD are required; skipping this run."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.skip != 'true'
+
+      - uses: pnpm/action-setup@v4
+        if: steps.check.outputs.skip != 'true'
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.skip != 'true'
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: artifacts/kono-elm/pnpm-lock.yaml
+
+      - name: Install
+        if: steps.check.outputs.skip != 'true'
+        working-directory: artifacts/kono-elm
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        if: steps.check.outputs.skip != 'true'
+        working-directory: artifacts/kono-elm
+        run: pnpm run build
+
+      - name: Serve and render
+        if: steps.check.outputs.skip != 'true'
+        working-directory: artifacts/kono-elm
+        run: |
+          pnpm exec next start -p 3000 > /tmp/next.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf -o /dev/null http://127.0.0.1:3000/; then break; fi
+            sleep 2
+          done
+          pnpm exec tsx scripts/prerender-books.ts
+
+      - name: Server log tail
+        if: steps.check.outputs.skip != 'true'
+        if: always()
+        run: tail -40 /tmp/next.log || true
