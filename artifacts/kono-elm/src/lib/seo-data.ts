@@ -391,22 +391,6 @@ export async function getAuthorBySlug(slug: string, lang: string = 'ar'): Promis
   return data;
 }
 
-/**
- * Book pages link to an author only when that author has a page. The catalogue
- * stores whatever archive.org supplied in `author`, which is often the uploader
- * account, so a link to every name would fill the site with empty pages.
- */
-export async function hasAuthorRecord(slug: string, lang: string = 'ar'): Promise<boolean> {
-  if (!supabase || !slug) return false;
-  const { data, error } = await supabase
-    .from('seo_authors')
-    .select('slug')
-    .eq('slug', slug)
-    .eq('lang', lang)
-    .maybeSingle();
-  return !error && Boolean(data);
-}
-
 export async function saveAuthor(author: Author) {
   if (!supabaseAdmin) {
     console.error('❌ Cannot save author: SUPABASE_SERVICE_ROLE_KEY is missing');
@@ -758,6 +742,32 @@ export async function getBooksByAuthor(author: string, limit: number = 10, lang:
 
   if (error) return [];
   return data.map(b => ({
+    ...b,
+    archiveId: b.archive_id,
+    seoTitle: b.seo_title
+  }));
+}
+
+/**
+ * A curated author owns several spellings of their name, so the page asks for
+ * all of them at once instead of one exact string.
+ */
+export async function getBooksByAuthors(
+  authors: string[],
+  limit: number = 200,
+  lang: string = 'ar'
+): Promise<SeoBook[]> {
+  if (!supabase || authors.length === 0) return [];
+  const { data, error } = await supabase
+    .from('seo_books')
+    .select('*')
+    .in('author', authors)
+    .eq('lang', lang)
+    .order('title', { ascending: true })
+    .limit(limit);
+
+  if (error) return [];
+  return data.map((b: any) => ({
     ...b,
     archiveId: b.archive_id,
     seoTitle: b.seo_title

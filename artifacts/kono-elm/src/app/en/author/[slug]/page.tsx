@@ -2,7 +2,8 @@ import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { User, Book as BookIcon, ChevronLeft } from 'lucide-react';
-import { getAuthorBySlug, getBooksByAuthor } from '@/lib/seo-data';
+import { getAuthorBySlug, getBooksByAuthor, getBooksByAuthors } from '@/lib/seo-data';
+import { findCuratedAuthorBySlug } from '@/data/curated-authors';
 import { translations } from '@/lib/translations';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import Logo from '@/components/Logo';
@@ -17,7 +18,7 @@ interface Props {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const slug = decodeURIComponent(params.slug);
-  const author = await getAuthorBySlug(slug, 'en');
+  const author = findCuratedAuthorBySlug(slug) || (await getAuthorBySlug(slug, 'en'));
   if (!author) return { title: 'Author not found' };
 
   const siteUrl = getSiteUrl();

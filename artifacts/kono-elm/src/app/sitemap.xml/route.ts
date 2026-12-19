@@ -1,6 +1,7 @@
 import { getSeoBooks, getCategories, getAuthors } from '@/lib/seo-data';
 import { getShortSlug } from '@/lib/slug-utils';
 import { getSiteUrl } from '@/lib/utils';
+import { CURATED_AUTHORS } from '@/data/curated-authors';
 
 export const revalidate = 21600;
 
@@ -46,9 +47,9 @@ export async function GET() {
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>`).join('')}
-  ${arAuthors.map(author => `
+  ${Array.from(new Set(CURATED_AUTHORS.map(a => a.slug).concat(arAuthors.map(a => a.slug)))).map(slug => `
   <url>
-    <loc>${BASE_URL}/author/${author.slug}</loc>
+    <loc>${BASE_URL}/author/${encodeURIComponent(slug)}</loc>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>`).join('')}
@@ -76,9 +77,9 @@ export async function GET() {
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>`).join('')}
-  ${enAuthors.map(author => `
+  ${Array.from(new Set(CURATED_AUTHORS.map(a => a.slug).concat(enAuthors.map(a => a.slug)))).map(slug => `
   <url>
-    <loc>${BASE_URL}/en/author/${author.slug}</loc>
+    <loc>${BASE_URL}/en/author/${encodeURIComponent(slug)}</loc>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>`).join('')}

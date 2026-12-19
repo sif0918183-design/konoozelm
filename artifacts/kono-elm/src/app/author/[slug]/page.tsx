@@ -2,7 +2,8 @@ import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { User, Book as BookIcon, ChevronRight } from 'lucide-react';
-import { getAuthorBySlug, getBooksByAuthor } from '@/lib/seo-data';
+import { getAuthorBySlug, getBooksByAuthor, getBooksByAuthors } from '@/lib/seo-data';
+import { findCuratedAuthorBySlug } from '@/data/curated-authors';
 import SearchStateCleaner from '@/components/SearchStateCleaner';
 import { translations } from '@/lib/translations';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
@@ -18,7 +19,7 @@ interface Props {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const decodedSlug = decodeURIComponent(params.slug);
-  const author = await getAuthorBySlug(decodedSlug);
+  const author = findCuratedAuthorBySlug(decodedSlug) || (await getAuthorBySlug(decodedSlug));
   if (!author) return { title: 'المؤلف غير موجود' };
 
   const siteUrl = getSiteUrl();
@@ -41,11 +42,14 @@ export default async function AuthorPage({ params }: Props) {
   const lang = 'ar';
   const t = translations[lang];
   const decodedSlug = decodeURIComponent(params.slug);
-  const author = await getAuthorBySlug(decodedSlug, lang);
+  const curated = findCuratedAuthorBySlug(decodedSlug);
+  const author = curated || (await getAuthorBySlug(decodedSlug, lang));
 
   if (!author) notFound();
 
-  const books = await getBooksByAuthor(author.name, 200);
+  const books = curated
+    ? await getBooksByAuthors(curated.authors, 200, lang)
+    : await getBooksByAuthor(author.name, 200);
 
   return (
     <div className="min-h-screen bg-[#fcfcf8] font-tajawal" dir="rtl">

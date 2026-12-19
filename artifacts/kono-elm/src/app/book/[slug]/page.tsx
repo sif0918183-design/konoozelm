@@ -2,7 +2,8 @@ import { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen, Download, User, Tag, ChevronRight, Book as BookIcon, Sparkles, Globe, HelpCircle } from 'lucide-react';
-import { hasAuthorRecord, getCategories, getBookByArchiveId, getRelatedBooks, getBooksByAuthor, getAuthorBySlug, getBookBySlug, getBookBySuffix, getRecentBooks, saveSeoBook, saveCategory } from '@/lib/seo-data';
+import { findCuratedAuthor } from '@/data/curated-authors';
+import { getCategories, getBookByArchiveId, getRelatedBooks, getBooksByAuthor, getAuthorBySlug, getBookBySlug, getBookBySuffix, getRecentBooks, saveSeoBook, saveCategory } from '@/lib/seo-data';
 import type { StoredBookMeta } from '@/lib/book-meta';
 import { cleanSubjects, formatFileSize } from '@/lib/book-details';
 import { getBookDetails, getBookFiles, getStoredBookMeta, bookFromStoredMeta } from '@/lib/archive-api';
@@ -215,9 +216,10 @@ export default async function BookPage({ params }: Props) {
   const displayAuthor = seoBook?.author || archiveBook?.author || 'غير معروف';
   const hasAuthor = !isAuthorUnknown(displayAuthor);
   const authorSlug = slugify(displayAuthor);
-  // Only link to an author page that exists; most archive.org "authors" are
-  // uploader accounts, and a link to an empty page is worse than no link.
-  const authorPageExists = hasAuthor ? await hasAuthorRecord(authorSlug, 'ar') : false;
+  // Most archive.org "authors" are uploader accounts, and a link to a page that
+  // does not exist is worse than no link, so only curated authors get one.
+  const curatedAuthor = hasAuthor ? findCuratedAuthor(displayAuthor) : undefined;
+  const authorPageExists = Boolean(curatedAuthor);
   const displayCategory = seoBook?.category || '';
   const categorySlug = seoBook?.category_slug || (displayCategory ? slugify(displayCategory) : '');
 
@@ -404,7 +406,7 @@ export default async function BookPage({ params }: Props) {
 
               <div className="space-y-4">
                 {hasAuthor && authorPageExists && (
-                  <Link href={`/author/${authorSlug}`} className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl hover:bg-gold-50 transition-colors">
+                  <Link href={`/author/${encodeURIComponent(curatedAuthor?.slug || authorSlug)}`} className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl hover:bg-gold-50 transition-colors">
                     <User className="w-5 h-5 text-gold-600" />
                     <div>
                       <p className="text-xs text-gray-400">{t.author}</p>
