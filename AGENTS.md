@@ -379,6 +379,16 @@ glue words per thousand characters. `EXCERPT_VERSION` in the same module is
 stored on every object, so raising it re-extracts what is already there instead
 of leaving old passages in place.
 
+### Author pages are built from a screened list, never from the raw column
+
+The catalogue's `author` column holds whatever archive.org's `creator` said,
+which is usually the uploader account ("Yedali", "Free_Islamic_Books") and
+sometimes a publisher or a subject. `looksLikePersonName` in
+`src/lib/author-names.ts` screens those out, and `scripts/build-authors.ts`
+creates records only for names on three or more books. Book pages check
+`hasAuthorRecord` before linking, so a name without a page renders as text
+instead of a link to a 404.
+
 ### The daily request allowance is a budget, not a suggestion
 
 Workers Free stops serving the whole site at 100,000 requests a day (error 1027)
