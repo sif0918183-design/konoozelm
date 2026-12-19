@@ -29,11 +29,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: author.bio?.substring(0, 160) || `جميع كتب ومؤلفات ${author.name} متاحة للتحميل والقراءة مجاناً.`,
     alternates: {
       canonical: `${siteUrl}/author/${params.slug}`,
-      languages: {
-        'ar': `${siteUrl}/author/${params.slug}`,
-        'en': `${siteUrl}/en/author/${params.slug}`,
-        'x-default': `${siteUrl}/author/${params.slug}`,
-      },
+      languages: findCuratedAuthorBySlug(decodedSlug)
+        ? { 'ar': `${siteUrl}/author/${params.slug}`, 'x-default': `${siteUrl}/author/${params.slug}` }
+        : {
+            'ar': `${siteUrl}/author/${params.slug}`,
+            'en': `${siteUrl}/en/author/${params.slug}`,
+            'x-default': `${siteUrl}/author/${params.slug}`
+          },
     },
   };
 }
@@ -50,6 +52,28 @@ export default async function AuthorPage({ params }: Props) {
   const books = curated
     ? await getBooksByAuthors(curated.authors, 200, lang)
     : await getBooksByAuthor(author.name, 200);
+
+  const siteUrl = getSiteUrl();
+  const authorSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'Person',
+    name: author.name,
+    description: author.bio || undefined,
+    url: `${siteUrl}/author/${params.slug}`,
+    mainEntityOfPage: { '@type': 'WebPage', '@id': `${siteUrl}/author/${params.slug}` }
+  };
+  const listSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: `كتب ${author.name}`,
+    numberOfItems: books.length,
+    itemListElement: books.slice(0, 50).map((book, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      url: `${siteUrl}/book/${encodeURIComponent(book.new_slug || getShortSlug(book.title, book.archiveId, 'ar'))}`,
+      name: book.title
+    }))
+  };
 
   return (
     <div className="min-h-screen bg-[#fcfcf8] font-tajawal" dir="rtl">

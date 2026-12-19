@@ -77,7 +77,7 @@ export async function GET() {
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>`).join('')}
-  ${Array.from(new Set(CURATED_AUTHORS.map(a => a.slug).concat(enAuthors.map(a => a.slug)))).map(slug => `
+  ${enAuthors.map(a => a.slug).map(slug => `
   <url>
     <loc>${BASE_URL}/en/author/${encodeURIComponent(slug)}</loc>
     <changefreq>weekly</changefreq>

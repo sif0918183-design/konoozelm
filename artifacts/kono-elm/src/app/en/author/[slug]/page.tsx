@@ -18,7 +18,8 @@ interface Props {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const slug = decodeURIComponent(params.slug);
-  const author = findCuratedAuthorBySlug(slug) || (await getAuthorBySlug(slug, 'en'));
+  const curated = findCuratedAuthorBySlug(slug);
+  const author = curated && curated.lang === 'en' ? curated : curated ? null : await getAuthorBySlug(slug, 'en');
   if (!author) return { title: 'Author not found' };
 
   const siteUrl = getSiteUrl();
@@ -28,11 +29,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: author.bio?.substring(0, 160) || `Books and biography of ${author.name}`,
     alternates: {
       canonical: `${siteUrl}/en/author/${params.slug}`,
-      languages: {
-        'ar': `${siteUrl}/author/${params.slug}`,
-        'en': `${siteUrl}/en/author/${params.slug}`,
-        'x-default': `${siteUrl}/en/author/${params.slug}`,
-      },
+      languages:
+        author.lang === 'en'
+          ? {
+              'ar': `${siteUrl}/author/${params.slug}`,
+              'en': `${siteUrl}/en/author/${params.slug}`,
+              'x-default': `${siteUrl}/en/author/${params.slug}`
+            }
+          : { 'en': `${siteUrl}/en/author/${params.slug}`, 'x-default': `${siteUrl}/en/author/${params.slug}` },
     },
   };
 }
@@ -41,11 +45,14 @@ export default async function EnglishAuthorPage({ params }: Props) {
   const lang = 'en';
   const t = translations[lang];
   const slug = decodeURIComponent(params.slug);
-  const author = await getAuthorBySlug(slug, 'en');
+  const curated = findCuratedAuthorBySlug(slug);
+  const author = curated && curated.lang === 'en' ? curated : curated ? null : await getAuthorBySlug(slug, 'en');
 
   if (!author) notFound();
 
-  const books = await getBooksByAuthor(author.name, 100, 'en');
+  const books = curated
+    ? await getBooksByAuthors(curated.authors, 200, 'en')
+    : await getBooksByAuthor(author.name, 100, 'en');
 
   return (
     <div className="min-h-screen bg-[#fcfcf8] font-tajawal" dir="ltr">

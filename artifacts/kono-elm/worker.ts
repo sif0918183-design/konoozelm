@@ -226,7 +226,16 @@ async function htmlCache(request: Request, url: URL, env: Env, ctx: ExecutionCon
   const hit = await cache.match(key);
   if (hit) return hit;
 
-  const response = await (handler as any).fetch(request, env, ctx);
+  let response: Response;
+  try {
+    response = await (handler as any).fetch(request, env, ctx);
+  } catch (error) {
+    // A render that throws leaves the crawler with nothing to index; logging the
+    // cause and a Retry-After tells Google the page is temporarily unavailable
+    // rather than gone.
+    console.error('render failed', url.pathname, error instanceof Error ? error.message : String(error));
+    return new Response('temporarily unavailable', { status: 503, headers: { 'retry-after': '60' } });
+  }
   if (response.status !== 200 || response.headers.has('set-cookie')) return response;
 
   const stored = new Response(response.body, response);
