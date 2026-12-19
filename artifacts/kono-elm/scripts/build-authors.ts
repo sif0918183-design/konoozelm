@@ -63,10 +63,10 @@ async function main() {
     groups.set(key, group);
   }
 
-  const candidates = [...groups.values()]
+  const candidates = Array.from(groups.values())
     .filter((group) => group.books >= MIN_BOOKS)
     .map((group) => {
-      const [name] = [...group.spelling.entries()].sort((a, b) => b[1] - a[1])[0];
+      const [name] = Array.from(group.spelling.entries()).sort((a, b) => b[1] - a[1])[0];
       const slug = group.lang === 'en' ? generateEnglishSlug(name) : slugify(name);
       return { name, slug, lang: group.lang, books: group.books };
     })
