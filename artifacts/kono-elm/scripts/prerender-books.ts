@@ -19,6 +19,7 @@ const ORIGIN = (process.env.PRERENDER_ORIGIN || 'http://127.0.0.1:3000').replace
 const SITE = (process.env.SITE_URL || 'https://hudalibrary.com').replace(/\/$/, '');
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const LIMIT = Number(process.env.PRERENDER_LIMIT || 300);
+const CONCURRENCY = Math.max(1, Number(process.env.PRERENDER_CONCURRENCY || 6));
 const PAGE_SIZE = 1000;
 
 interface BookRef {
@@ -130,35 +131,50 @@ async function main(): Promise<void> {
   let rendered = 0;
   let failed = 0;
   let storeFailures = 0;
+  const started = Date.now();
 
-  for (const book of missing.slice(0, LIMIT)) {
-    const url = ORIGIN + pagePath(book);
-    try {
-      const response = await fetch(url, { headers: { accept: 'text/html' } });
-      if (!response.ok) {
+  const queue = missing.slice(0, LIMIT);
+  let next = 0;
+
+  // A render spends most of its wall time waiting on Supabase and on the stored
+  // metadata, not on the CPU, so a handful of pages in flight costs little and
+  // turns a seven-hour pass into one.
+  const runners = Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
+    while (next < queue.length) {
+      const book = queue[next++];
+      try {
+        const response = await fetch(ORIGIN + pagePath(book), { headers: { accept: 'text/html' } });
+        if (!response.ok) {
+          failed += 1;
+          console.warn(`  skip ${response.status} ${book.slug}`);
+          continue;
+        }
+
+        const html = await response.text();
+        if (!html.includes('</html>')) {
+          failed += 1;
+          console.warn(`  skip incomplete ${book.slug}`);
+          continue;
+        }
+
+        if (!(await store(storageKey(book), html))) {
+          storeFailures += 1;
+          continue;
+        }
+
+        rendered += 1;
+        if (rendered % 50 === 0) {
+          const minutes = (Date.now() - started) / 60_000;
+          console.log(`  rendered ${rendered} (${(rendered / Math.max(minutes, 0.1)).toFixed(0)}/min)`);
+        }
+      } catch (error) {
         failed += 1;
-        console.warn(`  skip ${response.status} ${book.slug}`);
-        continue;
+        console.warn(`  error ${book.slug}: ${error instanceof Error ? error.message : String(error)}`);
       }
-
-      const html = await response.text();
-      if (!html.includes('</html>')) {
-        failed += 1;
-        console.warn(`  skip incomplete ${book.slug}`);
-        continue;
-      }
-
-      if (!(await store(storageKey(book), html))) {
-        storeFailures += 1;
-        continue;
-      }
-      rendered += 1;
-      if (rendered % 25 === 0) console.log(`  rendered ${rendered}`);
-    } catch (error) {
-      failed += 1;
-      console.warn(`  error ${book.slug}: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }
+  });
+
+  await Promise.all(runners);
 
   console.log(
     `prerender: done, ${rendered} stored, ${failed} render failures, ${storeFailures} store failures, ` +

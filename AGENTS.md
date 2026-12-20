@@ -342,6 +342,13 @@ page the Worker would have produced instead of falling back to archive.org.
 The workflow needs two repository secrets: `ADMIN_PASSWORD` (already used by the
 sweep) and `SUPABASE_SERVICE_ROLE_KEY`. Without them it warns and exits clean.
 
+Measured on the first real pass: **14 pages a minute** rendered one at a time,
+which is seven hours for the catalogue and more than the job's three-hour
+timeout, so the job now runs six renders in flight and gets a six-hour budget.
+The work is waiting on Supabase and on the stored metadata, not on the CPU,
+which is why concurrency helps. A stored page answers with `x-huda-source: r2`
+and is never rendered.
+
 `scripts/warm-book-pages.ts` is the older edge-warming attempt and still runs at
 the end of `auto-add-books.yml`; it is superseded by the prerender job.
 
