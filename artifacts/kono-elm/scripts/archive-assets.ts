@@ -3,7 +3,13 @@ import path from 'node:path';
 
 const SITE = (process.env.SITE_URL || 'https://hudalibrary.com').replace(/\/$/, '');
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-const ROOT = path.join(process.cwd(), '.open-next', 'assets', '_next', 'static');
+// The prerender job runs `next build`, which leaves the chunks in .next/static;
+// a worker build copies them to .open-next/assets first. Either location holds
+// the same content-addressed files.
+const SOURCES = [
+  { dir: path.join(process.cwd(), '.open-next', 'assets'), prefix: '' },
+  { dir: path.join(process.cwd(), '.next', 'static'), prefix: '_next/static/' }
+];
 
 async function walk(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true });
@@ -28,18 +34,24 @@ async function main() {
     process.exit(1);
   }
 
-  const files = await walk(ROOT).catch(() => [] as string[]);
+  const files: Array<{ file: string; key: string }> = [];
+  for (const source of SOURCES) {
+    const found = await walk(source.dir).catch(() => [] as string[]);
+    for (const file of found) {
+      const relative = path.relative(source.dir, file).split(path.sep).join('/');
+      files.push({ file, key: `assets/${source.prefix}${relative}` });
+    }
+  }
+
   if (files.length === 0) {
-    console.error(`archive-assets: nothing under ${ROOT}; run the build first`);
-    process.exit(1);
+    console.warn('archive-assets: no build output found, nothing to archive');
+    return;
   }
 
   let stored = 0;
   let failed = 0;
 
-  for (const file of files) {
-    const relative = path.relative(path.join(process.cwd(), '.open-next', 'assets'), file).split(path.sep).join('/');
-    const key = `assets/${relative}`;
+  for (const { file, key } of files) {
     const body = await readFile(file);
 
     const response = await fetch(`${SITE}/__meta/prerender?key=${encodeURIComponent(key)}`, {
