@@ -295,6 +295,7 @@ async function servePrerendered(url: URL, env: Env): Promise<Response | null> {
     status: 200,
     headers: {
       'content-type': key.endsWith('.xml') ? 'application/xml; charset=utf-8' : 'text/html; charset=utf-8',
+      ...(object.httpMetadata?.contentEncoding ? { 'content-encoding': object.httpMetadata.contentEncoding } : {}),
       'cache-control': 'public, max-age=0, s-maxage=21600, stale-while-revalidate=86400',
       'x-huda-source': 'r2'
     }
@@ -317,11 +318,7 @@ async function prerenderStoreHandler(request: Request, url: URL, env: Env): Prom
     }
 
     const prefix = url.searchParams.get('prefix') || PRERENDER_KEY_PREFIX;
-    if (url.searchParams.get('count') === '1') {
-      let total = 0;
-      let cursor: string | undefined;
-      for (let page = 0; page < 20; page += 1) {
-        const listed = await env.NEXT_INC_CACHE_R2_BUCKET.list({ prefix, limit: 1000, cursor });
+    const listed = await env.NEXT_INC_CACHE_R2_BUCKET.list({ prefix, limit: 1000, cursor });
         total += listed.objects.length;
         if (!listed.truncated) break;
         cursor = listed.cursor;
@@ -345,10 +342,16 @@ async function prerenderStoreHandler(request: Request, url: URL, env: Env): Prom
     if (!key || !key.startsWith(PRERENDER_KEY_PREFIX) || key.includes('..')) {
       return new Response('bad key', { status: 400 });
     }
-    const body = await request.text();
-    if (!body || body.length > 2_000_000) return new Response('bad payload', { status: 413 });
+    const body = await request.arrayBuffer();
+    if (!body.byteLength || body.byteLength > 8_000_000) {
+      return new Response('bad payload', { status: 413 });
+    }
+    const encoding = request.headers.get('content-encoding') === 'gzip' ? 'gzip' : undefined;
     await env.NEXT_INC_CACHE_R2_BUCKET.put(key, body, {
-      httpMetadata: { contentType: 'text/html; charset=utf-8' }
+      httpMetadata: {
+        contentType: key.endsWith('.xml') ? 'application/xml; charset=utf-8' : 'text/html; charset=utf-8',
+        ...(encoding ? { contentEncoding: encoding } : {})
+      }
     });
     return new Response('ok');
   }
