@@ -1,3 +1,30 @@
+## Donations: goal, prompt and manual entries
+
+`donation_settings` (id 1) holds `monthly_goal`, `goal_currency` and two note
+strings; `GET /api/donations/summary` sums `donations` rows with `status =
+'verified'` for the current UTC month and returns goal, collected, remaining,
+donor count and days left. Nothing is cached in the database, so a manual entry
+from the admin counts the same as a site payment.
+
+`DonationGoal` renders the progress card, `DonationPrompt` is the popup that
+opens after 40 s of dwell or on the `huda:donation-trigger` event that the
+download modal and the reader dispatch. Both open the same `DonationModal` as the
+fixed button, which now carries the goal, a preset/custom amount and a
+"sponsor the whole month" button that fills the remaining amount.
+
+The hosted checkout cannot be told the amount, so clicking it records a pending
+`donations` row through `/api/donations/intent`; only rows the admin verifies
+count toward the goal. `POST /api/admin/donations` records money that arrived
+elsewhere and writes it as verified.
+
+`supabase/donation-goal.sql` adds the goal columns and the index behind the
+monthly sum. Until it runs, the summary falls back to a 200 goal and the
+settings save drops the goal fields instead of failing.
+
+Stored pages keep the markup they were rendered with, so a layout change such as
+this one only reaches them when they are rendered again: `PRERENDER_REFRESH=<n>`
+re-renders that many already-stored pages, and the daily job uses 150.
+
 # AGENTS.md
 
 Working notes for agents in this repository. Keep it short and factual.

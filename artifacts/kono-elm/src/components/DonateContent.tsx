@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { translations, type Language } from '@/lib/translations';
 import QRCodeDisplay from './QRCodeDisplay';
+import DonationGoal from './DonationGoal';
+import type { DonationSummary } from '@/lib/donation-goal';
 import { DonationSettings } from './DonationModal';
 
 interface DonateContentProps {
@@ -34,6 +36,7 @@ const NARDOPAY_CHECKOUT_URL = 'https://hudalibrary.nardopay.com/p/hudalibrary';
 export default function DonateContent({ lang, initialSettings = null }: DonateContentProps) {
   const t = translations[lang];
   const [settings, setSettings] = useState<DonationSettings | null>(initialSettings);
+  const [summary, setSummary] = useState<DonationSummary | null>(null);
   const [isLoading, setIsLoading] = useState(!initialSettings);
   // Default donation method: Bank Card (Visa/Mastercard)
   const [selectedMethod, setSelectedMethod] = useState<'card' | 'crypto'>('card');
@@ -64,6 +67,13 @@ export default function DonateContent({ lang, initialSettings = null }: DonateCo
         .finally(() => setIsLoading(false));
     }
   }, [settings]);
+
+  useEffect(() => {
+    fetch('/api/donations/summary')
+      .then((res) => res.json())
+      .then((data: DonationSummary) => setSummary(data))
+      .catch((err) => console.error('Error loading donation summary:', err));
+  }, []);
 
   const currency = settings?.currency || 'USDT';
   const network = settings?.network || 'TRON (TRC-20)';
@@ -192,6 +202,10 @@ export default function DonateContent({ lang, initialSettings = null }: DonateCo
         <p className="text-sm sm:text-base text-primary-100/90 leading-relaxed max-w-3xl">
           {t.donate_subtitle}
         </p>
+
+        <div className="mt-6 max-w-xl">
+          <DonationGoal summary={summary} lang={lang} tone="dark" />
+        </div>
 
         {/* Share Buttons */}
         <div className="mt-8 pt-6 border-t border-white/10 flex flex-wrap items-center gap-3">

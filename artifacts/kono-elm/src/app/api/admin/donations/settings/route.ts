@@ -60,14 +60,30 @@ export async function POST(req: Request) {
       description_en: body.description_en?.trim() || DEFAULT_DONATION_SETTINGS.description_en,
       preset_amounts: Array.isArray(body.preset_amounts) ? body.preset_amounts : DEFAULT_DONATION_SETTINGS.preset_amounts,
       explorer_url_template: body.explorer_url_template?.trim() || DEFAULT_DONATION_SETTINGS.explorer_url_template,
+      monthly_goal: Number(body.monthly_goal) > 0 ? Number(body.monthly_goal) : DEFAULT_DONATION_SETTINGS.monthly_goal,
+      goal_currency: body.goal_currency?.trim() || DEFAULT_DONATION_SETTINGS.goal_currency,
+      goal_note_ar: body.goal_note_ar?.trim() || '',
+      goal_note_en: body.goal_note_en?.trim() || '',
       updated_at: new Date().toISOString()
     };
 
-    const { data, error } = await client
+    let { data, error } = await client
       .from('donation_settings')
       .upsert(payload, { onConflict: 'id' })
       .select()
       .single();
+
+    // A database that has not run the goal migration yet must still accept the
+    // rest of the settings rather than failing the whole save.
+    if (error && /column .*(monthly_goal|goal_currency|goal_note)/i.test(error.message || '')) {
+      const { monthly_goal, goal_currency, goal_note_ar, goal_note_en, ...legacy } = payload;
+      console.warn('donation_settings lacks goal columns; saving without them');
+      ({ data, error } = await client
+        .from('donation_settings')
+        .upsert(legacy, { onConflict: 'id' })
+        .select()
+        .single());
+    }
 
     if (error) {
       console.error('Error updating donation settings:', error);

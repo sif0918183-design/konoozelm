@@ -51,6 +51,56 @@ export async function GET() {
   }
 }
 
+/**
+ * A transfer that arrived outside the site: the admin records it and it counts
+ * toward the month straight away, so the progress bar reflects real money.
+ */
+export async function POST(req: Request) {
+  if (!checkAuth()) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const client = supabaseAdmin || supabase;
+  if (!client) {
+    return NextResponse.json({ error: 'Database connection not available' }, { status: 500 });
+  }
+
+  try {
+    const body = await req.json();
+    const amount = Number(body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return NextResponse.json({ error: 'A positive amount is required' }, { status: 400 });
+    }
+
+    const row: Record<string, unknown> = {
+      transaction_hash: body.transaction_hash?.trim() || `manual-${Date.now()}`,
+      currency: body.currency?.trim() || 'USD',
+      network: body.method?.trim() || 'manual',
+      amount,
+      donor_name: body.donor_name?.trim() || null,
+      donor_email: body.donor_email?.trim() || null,
+      donor_message: body.donor_message?.trim() || null,
+      status: 'verified'
+    };
+
+    if (body.received_at) {
+      const received = new Date(body.received_at);
+      if (!Number.isNaN(received.getTime())) row.created_at = received.toISOString();
+    }
+
+    const { data, error } = await client.from('donations').insert(row).select().single();
+    if (error) {
+      console.error('Error recording manual donation:', error);
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true, data });
+  } catch (err: any) {
+    console.error('Error in POST /api/admin/donations:', err);
+    return NextResponse.json({ error: err.message || 'Server error' }, { status: 500 });
+  }
+}
+
 export async function PATCH(req: Request) {
   if (!checkAuth()) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

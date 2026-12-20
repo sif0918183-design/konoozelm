@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { translations, type Language } from '@/lib/translations';
 import QRCodeDisplay from './QRCodeDisplay';
+import DonationGoal from './DonationGoal';
+import { formatAmount, type DonationSummary } from '@/lib/donation-goal';
 
 export interface DonationSettings {
   enabled: boolean;
@@ -40,6 +42,8 @@ interface DonationModalProps {
   onClose: () => void;
   lang?: Language;
   initialSettings?: DonationSettings | null;
+  summary?: DonationSummary | null;
+  onSummaryRefresh?: () => void;
 }
 
 const NARDOPAY_CHECKOUT_URL = 'https://hudalibrary.nardopay.com/p/hudalibrary';
@@ -48,8 +52,11 @@ export default function DonationModal({
   isOpen,
   onClose,
   lang = 'ar',
-  initialSettings = null
+  initialSettings = null,
+  summary: summaryProp = null,
+  onSummaryRefresh
 }: DonationModalProps) {
+  const [summary, setSummary] = useState<DonationSummary | null>(summaryProp);
   const t = translations[lang];
   const [settings, setSettings] = useState<DonationSettings | null>(initialSettings);
   const [isLoadingSettings, setIsLoadingSettings] = useState(!initialSettings);
@@ -86,10 +93,20 @@ export default function DonationModal({
     }
   };
 
+  useEffect(() => {
+    if (summaryProp) setSummary(summaryProp);
+  }, [summaryProp]);
+
   // Fetch settings from API if not provided
   useEffect(() => {
     if (isOpen) {
       trackEvent('donation_modal_opened');
+      if (!summary) {
+        fetch('/api/donations/summary')
+          .then((res) => res.json())
+          .then((data: DonationSummary) => setSummary(data))
+          .catch((err) => console.error('Error loading donation summary:', err));
+      }
       if (!settings) {
         setIsLoadingSettings(true);
         fetch('/api/donations/settings')
@@ -169,6 +186,25 @@ export default function DonationModal({
   const handleSelectAmount = (amt: number | 'custom') => {
     setSelectedAmount(amt);
     trackEvent('donation_amount_selected', { amount: amt });
+  };
+
+  const chosenAmount = () =>
+    selectedAmount === 'custom' ? parseFloat(customAmount) || 0 : selectedAmount;
+
+  /**
+   * The checkout page is hosted and cannot be told the amount, so the choice is
+   * recorded here as a pending row: the admin sees what to expect, and the
+   * thank-you page can tie a payment back to it. Only verified rows count.
+   */
+  const recordIntent = (method: 'card' | 'crypto') => {
+    const amount = chosenAmount();
+    if (!amount || amount <= 0) return;
+    trackEvent('donation_intent', { amount, method });
+    fetch('/api/donations/intent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount, method, currency: 'USD' })
+    }).catch(() => undefined);
   };
 
   const handleSubmitConfirmation = async (e: React.FormEvent) => {
@@ -276,9 +312,13 @@ export default function DonationModal({
             </div>
           </div>
 
-          <p className="text-xs text-primary-100/80 leading-relaxed mt-2 line-clamp-3">
+          <p className="text-xs text-primary-100/80 leading-relaxed mt-2 line-clamp-2">
             {description}
           </p>
+
+          <div className="mt-3">
+            <DonationGoal summary={summary} lang={lang} compact tone="dark" />
+          </div>
 
           {/* Navigation Tabs */}
           <div className="flex gap-2 mt-4 pt-3 border-t border-white/10">
@@ -316,6 +356,78 @@ export default function DonationModal({
             </div>
           ) : activeTab === 'donate' ? (
             <>
+              {/* Amount Selection */}
+              <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-gray-700">
+                    {t.donate_amount_preset}
+                  </label>
+                  {summary && summary.remaining > 0 && (
+                    <span className="text-[10px] font-bold text-gold-700 bg-gold-50 border border-gold-200 px-2 py-0.5 rounded-full">
+                      {lang === 'ar'
+                        ? `المتبقي ${formatAmount(summary.remaining)} ${summary.currency}`
+                        : `${formatAmount(summary.remaining)} ${summary.currency} left`}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  {presetAmounts.map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => handleSelectAmount(amt)}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
+                        selectedAmount === amt
+                          ? 'bg-primary-900 text-white border-primary-900 shadow-md scale-105'
+                          : 'bg-white text-gray-700 border-gray-200 hover:border-gold-400 hover:bg-gold-50/30'
+                      }`}
+                    >
+                      ${amt}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => handleSelectAmount('custom')}
+                    className={`py-2 px-2 rounded-xl text-[11px] font-bold transition-all border ${
+                      selectedAmount === 'custom'
+                        ? 'bg-primary-900 text-white border-primary-900 shadow-md scale-105'
+                        : 'bg-white text-gray-700 border-gray-200 hover:border-gold-400'
+                    }`}
+                  >
+                    {t.donate_custom_amount}
+                  </button>
+                </div>
+
+                {selectedAmount === 'custom' && (
+                  <input
+                    type="number"
+                    min="1"
+                    step="any"
+                    placeholder={lang === 'ar' ? 'أدخل المبلغ بالدولار ($)' : 'Enter amount in USD ($)'}
+                    value={customAmount}
+                    onChange={(e) => setCustomAmount(e.target.value)}
+                    className="w-full px-4 py-2.5 rounded-xl border border-gray-300 text-sm focus:ring-2 focus:ring-primary-500 outline-none bg-white"
+                  />
+                )}
+
+                {summary && summary.remaining > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAmount('custom');
+                      setCustomAmount(String(summary.remaining));
+                      trackEvent('donation_sponsor_month', { amount: summary.remaining });
+                    }}
+                    className="w-full py-2.5 rounded-xl border-2 border-gold-400 bg-gold-50 text-primary-950 text-[11px] sm:text-xs font-extrabold hover:bg-gold-100 transition-colors"
+                  >
+                    {lang === 'ar'
+                      ? `اكفل حاجة الشهر كاملة — ${formatAmount(summary.remaining)} ${summary.currency}`
+                      : `Sponsor the whole month — ${formatAmount(summary.remaining)} ${summary.currency}`}
+                  </button>
+                )}
+              </div>
+
               {/* Method Switcher inside Modal */}
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -369,11 +481,20 @@ export default function DonationModal({
                     href={NARDOPAY_CHECKOUT_URL}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => recordIntent('card')}
                     className="w-full inline-flex items-center justify-center gap-2 py-3 bg-primary-900 hover:bg-primary-800 text-white rounded-xl font-bold text-xs shadow-md transition-all"
                   >
                     <span>{t.donate_card_button}</span>
                     <ArrowUpRight className="w-4 h-4 text-gold-400" />
                   </a>
+
+                  {chosenAmount() > 0 && (
+                    <p className="text-[11px] font-bold text-primary-900 bg-gold-50 border border-gold-200 rounded-xl px-3 py-2">
+                      {lang === 'ar'
+                        ? `اخترت ${formatAmount(chosenAmount())} $ — أدخل نفس المبلغ في صفحة الدفع ليكتمل التتبع.`
+                        : `You picked $${formatAmount(chosenAmount())} — enter the same amount on the checkout page.`}
+                    </p>
+                  )}
 
                   <div className="pt-2 border-t border-gray-100 flex items-center justify-center gap-1.5 text-[10px] text-gray-500">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
@@ -399,54 +520,6 @@ export default function DonationModal({
                     <span className="text-[11px] font-semibold text-gray-400">
                       Crypto Transfer
                     </span>
-                  </div>
-
-                  {/* Amount Selection */}
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-2">
-                      {t.donate_amount_preset}
-                    </label>
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                      {presetAmounts.map((amt) => (
-                        <button
-                          key={amt}
-                          type="button"
-                          onClick={() => handleSelectAmount(amt)}
-                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
-                            selectedAmount === amt
-                              ? 'bg-primary-900 text-white border-primary-900 shadow-md scale-105'
-                              : 'bg-white text-gray-700 border-gray-200 hover:border-gold-400 hover:bg-gold-50/30'
-                          }`}
-                        >
-                          ${amt}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => handleSelectAmount('custom')}
-                        className={`py-2 px-2 rounded-xl text-[11px] font-bold transition-all border ${
-                          selectedAmount === 'custom'
-                            ? 'bg-primary-900 text-white border-primary-900 shadow-md scale-105'
-                            : 'bg-white text-gray-700 border-gray-200 hover:border-gold-400'
-                        }`}
-                      >
-                        {t.donate_custom_amount}
-                      </button>
-                    </div>
-
-                    {selectedAmount === 'custom' && (
-                      <div className="mt-3">
-                        <input
-                          type="number"
-                          min="1"
-                          step="any"
-                          placeholder={lang === 'ar' ? 'أدخل المبلغ بالدولار ($)' : 'Enter amount in USD ($)'}
-                          value={customAmount}
-                          onChange={(e) => setCustomAmount(e.target.value)}
-                          className="w-full px-4 py-2.5 rounded-xl border border-gray-300 text-sm focus:ring-2 focus:ring-primary-500 outline-none bg-white"
-                        />
-                      </div>
-                    )}
                   </div>
 
                   {/* Transfer Instruction */}

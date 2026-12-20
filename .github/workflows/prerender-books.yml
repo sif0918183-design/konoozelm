@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: prerender-books
@@ -94,6 +95,9 @@ jobs:
         env:
           PRERENDER_LIMIT: ${{ inputs.limit || '9000' }}
           PRERENDER_CONCURRENCY: '6'
+          # A slice of stored pages is rendered again each run, so a layout
+          # change reaches the catalogue without a full rebuild.
+          PRERENDER_REFRESH: '150'
         run: |
           pnpm exec next start -p 3000 > /tmp/next.log 2>&1 &
           for i in $(seq 1 60); do
@@ -106,3 +110,20 @@ jobs:
       - name: Server log tail
         if: always()
         run: tail -40 /tmp/next.log || true
+
+      # A failed run leaves pages unrendered and nothing else reports it, so the
+      # job opens one issue and keeps commenting on it until it passes again.
+      - name: Report failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Prerender job failed"
+          existing=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number // empty')
+          body="Run: $RUN_URL"$'\n\n'"Failed step: see the log above. The store keeps the pages from the last good run."
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

@@ -120,6 +120,11 @@ export default function DownloadModal({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+
+    // The visitor just took something valuable for free: the moment to ask.
+    window.dispatchEvent(
+      new CustomEvent('huda:donation-trigger', { detail: { reason: 'download' } })
+    );
   }, [bookTitle, getDownloadUrl]);
 
   // Trigger automatic download when complete, but do NOT close the window automatically

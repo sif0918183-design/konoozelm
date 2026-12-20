@@ -204,7 +204,11 @@ export default function AdminDashboard() {
     description_ar: '',
     description_en: '',
     preset_amounts_str: '5, 10, 25, 50, 100',
-    explorer_url_template: 'https://tronscan.org/#/address/{address}'
+    explorer_url_template: 'https://tronscan.org/#/address/{address}',
+    monthly_goal: '200',
+    goal_currency: 'USD',
+    goal_note_ar: '',
+    goal_note_en: ''
   });
   const [isLoadingDonationSettings, setIsLoadingDonationSettings] = useState(false);
   const [isSavingDonationSettings, setIsSavingDonationSettings] = useState(false);
@@ -223,6 +227,13 @@ export default function AdminDashboard() {
   const [isLoadingDonationsList, setIsLoadingDonationsList] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'verified' | 'rejected'>('all');
   const [isUpdatingDonationStatus, setIsUpdatingDonationStatus] = useState<number | null>(null);
+  const [manualDonation, setManualDonation] = useState({
+    amount: '',
+    donor_name: '',
+    method: 'bank',
+    received_at: ''
+  });
+  const [isSavingManualDonation, setIsSavingManualDonation] = useState(false);
 
   const fetchCategories = useCallback(async () => {
     const res = await fetch(`/api/admin/categories?lang=${lang}`);
@@ -277,7 +288,11 @@ export default function AdminDashboard() {
           description_ar: data.description_ar || '',
           description_en: data.description_en || '',
           preset_amounts_str: Array.isArray(data.preset_amounts) ? data.preset_amounts.join(', ') : '5, 10, 25, 50, 100',
-          explorer_url_template: data.explorer_url_template || 'https://tronscan.org/#/address/{address}'
+          explorer_url_template: data.explorer_url_template || 'https://tronscan.org/#/address/{address}',
+          monthly_goal: data.monthly_goal ? String(data.monthly_goal) : '200',
+          goal_currency: data.goal_currency || 'USD',
+          goal_note_ar: data.goal_note_ar || '',
+          goal_note_en: data.goal_note_en || ''
         });
       }
     } catch (e) {
@@ -471,7 +486,11 @@ export default function AdminDashboard() {
       description_ar: donationSettings.description_ar,
       description_en: donationSettings.description_en,
       preset_amounts: presetAmountsArr.length > 0 ? presetAmountsArr : [5, 10, 25, 50, 100],
-      explorer_url_template: donationSettings.explorer_url_template
+      explorer_url_template: donationSettings.explorer_url_template,
+      monthly_goal: parseFloat(donationSettings.monthly_goal) || 200,
+      goal_currency: donationSettings.goal_currency,
+      goal_note_ar: donationSettings.goal_note_ar,
+      goal_note_en: donationSettings.goal_note_en
     };
 
     try {
@@ -491,6 +510,41 @@ export default function AdminDashboard() {
       alert(t.admin_conn_error);
     } finally {
       setIsSavingDonationSettings(false);
+    }
+  };
+
+  const handleAddManualDonation = async () => {
+    const amount = parseFloat(manualDonation.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      alert(lang === 'ar' ? 'أدخل مبلغًا صحيحًا' : 'Enter a valid amount');
+      return;
+    }
+
+    setIsSavingManualDonation(true);
+    try {
+      const res = await fetch('/api/admin/donations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount,
+          donor_name: manualDonation.donor_name,
+          method: manualDonation.method,
+          received_at: manualDonation.received_at || undefined
+        })
+      });
+
+      if (res.ok) {
+        setManualDonation({ amount: '', donor_name: '', method: 'bank', received_at: '' });
+        fetchDonationsList();
+        alert(lang === 'ar' ? 'تم تسجيل التبرع واحتسابه في هدف الشهر' : 'Donation recorded and counted toward the month');
+      } else {
+        const err = await res.json();
+        alert((lang === 'ar' ? 'تعذر الحفظ: ' : 'Failed: ') + (err.error || ''));
+      }
+    } catch (e) {
+      alert(t.admin_conn_error);
+    } finally {
+      setIsSavingManualDonation(false);
     }
   };
 
@@ -1550,6 +1604,60 @@ export default function AdminDashboard() {
 
                   <div>
                     <label className="block text-xs font-bold text-gray-700 mb-1">
+                      {lang === 'ar' ? 'هدف الشهر (المبلغ المطلوب)' : 'Monthly goal amount'}
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="any"
+                      value={donationSettings.monthly_goal}
+                      onChange={(e) => setDonationSettings({ ...donationSettings, monthly_goal: e.target.value })}
+                      placeholder="200"
+                      className="w-full px-4 py-2 rounded-xl border border-gray-300 text-xs focus:ring-2 focus:ring-primary-500 outline-none dir-ltr text-left bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      {lang === 'ar' ? 'عملة الهدف' : 'Goal currency'}
+                    </label>
+                    <input
+                      type="text"
+                      value={donationSettings.goal_currency}
+                      onChange={(e) => setDonationSettings({ ...donationSettings, goal_currency: e.target.value })}
+                      placeholder="USD"
+                      className="w-full px-4 py-2 rounded-xl border border-gray-300 text-xs focus:ring-2 focus:ring-primary-500 outline-none dir-ltr text-left bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      {lang === 'ar' ? 'سطر توضيحي (عربي)' : 'Goal note (Arabic)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={donationSettings.goal_note_ar}
+                      onChange={(e) => setDonationSettings({ ...donationSettings, goal_note_ar: e.target.value })}
+                      placeholder={lang === 'ar' ? 'يغطي الاستضافة والتخزين وتطوير المكتبة' : 'Covers hosting, storage and development'}
+                      className="w-full px-4 py-2 rounded-xl border border-gray-300 text-xs focus:ring-2 focus:ring-primary-500 outline-none bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      {lang === 'ar' ? 'سطر توضيحي (إنجليزي)' : 'Goal note (English)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={donationSettings.goal_note_en}
+                      onChange={(e) => setDonationSettings({ ...donationSettings, goal_note_en: e.target.value })}
+                      placeholder="Covers hosting, storage and development"
+                      className="w-full px-4 py-2 rounded-xl border border-gray-300 text-xs focus:ring-2 focus:ring-primary-500 outline-none dir-ltr text-left bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
                       {t.admin_explorer_template}
                     </label>
                     <input
@@ -1650,6 +1758,57 @@ export default function AdminDashboard() {
                     {lang === 'ar' ? 'استعراض والتحقق من تبرعات العملات الرقمية المستلمة' : 'Review & Verify Received Crypto Donations'}
                   </p>
                 </div>
+              </div>
+
+              {/* Manual entry: money that arrived outside the site counts too */}
+              <div className="p-4 sm:p-5 rounded-2xl border border-gold-200 bg-gold-50/40 space-y-3">
+                <div className="flex items-center gap-2">
+                  <DollarSign className="w-4 h-4 text-gold-600" />
+                  <h3 className="text-sm font-bold text-primary-950">
+                    {lang === 'ar' ? 'تسجيل تبرع مستلم خارج الموقع' : 'Record a donation received elsewhere'}
+                  </h3>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <input
+                    type="number"
+                    min="1"
+                    step="any"
+                    placeholder={lang === 'ar' ? 'المبلغ ($)' : 'Amount ($)'}
+                    value={manualDonation.amount}
+                    onChange={(e) => setManualDonation({ ...manualDonation, amount: e.target.value })}
+                    className="px-3 py-2 rounded-xl border border-gray-300 text-xs bg-white focus:ring-2 focus:ring-primary-500 outline-none"
+                  />
+                  <input
+                    type="text"
+                    placeholder={lang === 'ar' ? 'اسم المتبرع (اختياري)' : 'Donor name (optional)'}
+                    value={manualDonation.donor_name}
+                    onChange={(e) => setManualDonation({ ...manualDonation, donor_name: e.target.value })}
+                    className="px-3 py-2 rounded-xl border border-gray-300 text-xs bg-white focus:ring-2 focus:ring-primary-500 outline-none"
+                  />
+                  <input
+                    type="text"
+                    placeholder={lang === 'ar' ? 'الوسيلة (تحويل بنكي…)' : 'Method (bank transfer…)'}
+                    value={manualDonation.method}
+                    onChange={(e) => setManualDonation({ ...manualDonation, method: e.target.value })}
+                    className="px-3 py-2 rounded-xl border border-gray-300 text-xs bg-white focus:ring-2 focus:ring-primary-500 outline-none"
+                  />
+                  <input
+                    type="date"
+                    value={manualDonation.received_at}
+                    onChange={(e) => setManualDonation({ ...manualDonation, received_at: e.target.value })}
+                    className="px-3 py-2 rounded-xl border border-gray-300 text-xs bg-white focus:ring-2 focus:ring-primary-500 outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddManualDonation}
+                  disabled={isSavingManualDonation}
+                  className="px-4 py-2 rounded-xl bg-primary-900 text-white text-xs font-bold hover:bg-primary-800 disabled:opacity-50 transition-colors"
+                >
+                  {isSavingManualDonation
+                    ? (lang === 'ar' ? 'جارٍ الحفظ…' : 'Saving…')
+                    : (lang === 'ar' ? 'إضافة التبرع' : 'Add donation')}
+                </button>
               </div>
 
               {/* Status Filter */}

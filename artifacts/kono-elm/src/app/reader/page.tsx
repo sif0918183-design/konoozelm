@@ -266,6 +266,9 @@ function ReaderContent() {
       const pdfDoc = await loadingTask.promise;
       setPdf(pdfDoc);
       setNumPages(pdfDoc.numPages);
+      window.dispatchEvent(
+        new CustomEvent('huda:donation-trigger', { detail: { reason: 'reader' } })
+      );
 
       const savedPage = localStorage.getItem(`page_${url}`);
       if (savedPage) {

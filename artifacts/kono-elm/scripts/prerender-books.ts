@@ -22,6 +22,10 @@ const SITE = (process.env.SITE_URL || 'https://hudalibrary.com').replace(/\/$/, 
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const LIMIT = Number(process.env.PRERENDER_LIMIT || 300);
 const CONCURRENCY = Math.max(1, Number(process.env.PRERENDER_CONCURRENCY || 6));
+// Stored pages keep the markup they were rendered with, so a layout change only
+// reaches them when they are rendered again. A positive value re-renders that
+// many already-stored targets, spread over the catalogue.
+const REFRESH = Math.max(0, Number(process.env.PRERENDER_REFRESH || 0));
 const PAGE_SIZE = 1000;
 
 interface BookRef {
@@ -184,6 +188,15 @@ async function main(): Promise<void> {
     ...(await extraTargets())
   ];
   const missing = targets.filter((target) => !existing.has(target.key));
+
+  if (REFRESH > 0) {
+    const stale = targets.filter((target) => existing.has(target.key));
+    for (let i = stale.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [stale[i], stale[j]] = [stale[j], stale[i]];
+    }
+    missing.push(...stale.slice(0, REFRESH));
+  }
 
   console.log(
     `prerender: ${targets.length} pages (${books.length} books), ${existing.size} stored, ${missing.length} missing, rendering up to ${LIMIT}`

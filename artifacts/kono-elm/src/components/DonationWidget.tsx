@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { Heart } from 'lucide-react';
 import { translations, type Language } from '@/lib/translations';
 import DonationModal, { DonationSettings } from './DonationModal';
+import DonationPrompt from './DonationPrompt';
+import type { DonationSummary } from '@/lib/donation-goal';
 
 interface DonationWidgetProps {
   lang?: Language;
@@ -17,6 +19,7 @@ export default function DonationWidget({ lang: layoutLang = 'ar' }: DonationWidg
   const [queryLang, setQueryLang] = useState<string | null | undefined>(undefined);
   const [isOpen, setIsOpen] = useState(false);
   const [settings, setSettings] = useState<DonationSettings | null>(null);
+  const [summary, setSummary] = useState<DonationSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -26,6 +29,13 @@ export default function DonationWidget({ lang: layoutLang = 'ar' }: DonationWidg
   const isEnglishPath = Boolean(pathname?.startsWith('/en'));
   const lang: Language = queryLang === 'en' || isEnglishPath ? 'en' : 'ar';
   const t = translations[lang];
+
+  const loadSummary = useCallback(() => {
+    fetch('/api/donations/summary')
+      .then((res) => res.json())
+      .then((data: DonationSummary) => setSummary(data))
+      .catch((err) => console.error('Failed to load donation summary:', err));
+  }, []);
 
   useEffect(() => {
     fetch('/api/donations/settings')
@@ -65,7 +75,10 @@ export default function DonationWidget({ lang: layoutLang = 'ar' }: DonationWidg
         } pb-[env(safe-area-inset-bottom)] transition-all duration-300 transform hover:scale-105 active:scale-95`}
       >
         <button
-          onClick={() => setIsOpen(true)}
+          onClick={() => {
+            loadSummary();
+            setIsOpen(true);
+          }}
           className="group relative flex items-center gap-2.5 bg-gradient-to-r from-primary-950 via-primary-900 to-primary-950 text-white px-4 py-2.5 rounded-full shadow-2xl border border-gold-400/40 hover:border-gold-400 hover:shadow-gold-500/20 transition-all"
           aria-label={buttonText}
         >
@@ -82,12 +95,25 @@ export default function DonationWidget({ lang: layoutLang = 'ar' }: DonationWidg
         </button>
       </div>
 
+      <DonationPrompt
+        lang={lang}
+        summary={summary}
+        enabled={!isLoading && Boolean(settings?.enabled && settings?.show_button)}
+        onRequestSummary={loadSummary}
+        onOpenModal={() => {
+          loadSummary();
+          setIsOpen(true);
+        }}
+      />
+
       {/* Donation Modal */}
       <DonationModal
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
         lang={lang}
         initialSettings={settings}
+        summary={summary}
+        onSummaryRefresh={loadSummary}
       />
     </>
   );
