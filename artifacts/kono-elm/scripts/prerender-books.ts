@@ -12,8 +12,6 @@
  * the request path, so the free plan's egress allowance stays intact.
  */
 
-import { gzipSync } from 'node:zlib';
-
 import { CURATED_AUTHORS } from '../src/data/curated-authors';
 
 const SUPABASE_URL =
@@ -113,7 +111,11 @@ async function categoryList(): Promise<{ slug: string; lang: string }[]> {
  * meets 1102 there stops walking the site.
  */
 async function extraTargets(): Promise<Target[]> {
-  const targets: Target[] = [{ url: '/sitemap.xml', key: 'prerender/sitemap.xml', label: 'sitemap' }];
+  const targets: Target[] = [
+    { url: '/sitemap.xml', key: 'prerender/sitemap.xml', label: 'sitemap' },
+    { url: '/', key: 'prerender/home.html', label: 'home' },
+    { url: '/en', key: 'prerender/en-home.html', label: 'en home' }
+  ];
 
   for (const author of CURATED_AUTHORS) {
     const slug = encodeURIComponent(author.slug);
@@ -137,23 +139,16 @@ async function extraTargets(): Promise<Target[]> {
   return targets;
 }
 
-/**
- * The sitemap is two megabytes of XML, past the endpoint's old payload ceiling,
- * so anything that large travels gzipped and is served with the encoding it was
- * stored under.
- */
 async function store(key: string, html: string): Promise<boolean> {
-  const large = html.length > 500_000;
   const response = await fetch(
     `${SITE}/__meta/prerender?key=${encodeURIComponent(key)}`,
     {
       method: 'POST',
       headers: {
         'x-admin-token': ADMIN_PASSWORD,
-        'content-type': key.endsWith('.xml') ? 'application/xml; charset=utf-8' : 'text/html; charset=utf-8',
-        ...(large ? { 'content-encoding': 'gzip' } : {})
+        'content-type': key.endsWith('.xml') ? 'application/xml; charset=utf-8' : 'text/html; charset=utf-8'
       },
-      body: large ? gzipSync(html) : html
+      body: html
     }
   );
   if (response.ok) return true;

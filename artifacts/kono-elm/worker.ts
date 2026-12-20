@@ -252,6 +252,8 @@ function decodeSlug(value: string): string | null {
  */
 function prerenderKey(pathname: string): string | null {
   if (pathname === '/sitemap.xml') return `${PRERENDER_KEY_PREFIX}sitemap.xml`;
+  if (pathname === '/') return `${PRERENDER_KEY_PREFIX}home.html`;
+  if (pathname === '/en' || pathname === '/en/') return `${PRERENDER_KEY_PREFIX}en-home.html`;
 
   const book = pathname.match(/^\/(en\/)?book\/(.+)$/);
   if (book) {
