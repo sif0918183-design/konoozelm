@@ -12,6 +12,8 @@
  * the request path, so the free plan's egress allowance stays intact.
  */
 
+import { CURATED_AUTHORS } from '../src/data/curated-authors';
+
 const SUPABASE_URL =
   process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://ngguypbttfbgragcldxo.supabase.co';
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '';
@@ -85,6 +87,59 @@ function storageKey(book: BookRef): string {
   return `prerender/${book.lang}/${book.slug}.html`;
 }
 
+interface Target {
+  url: string;
+  key: string;
+  label: string;
+}
+
+async function categoryList(): Promise<{ slug: string; lang: string }[]> {
+  const response = await fetch(
+    `${SUPABASE_URL}/rest/v1/seo_categories?select=slug,lang&order=display_order.asc`,
+    { headers: { apikey: SUPABASE_KEY, authorization: `Bearer ${SUPABASE_KEY}` } }
+  );
+  if (!response.ok) {
+    console.warn(`prerender: category read failed: ${response.status}`);
+    return [];
+  }
+  return (await response.json()) as { slug: string; lang: string }[];
+}
+
+/**
+ * Book pages are not the only ones that outrun the CPU budget: the sitemap, the
+ * author pages and the category pages render on request too, and a crawler that
+ * meets 1102 there stops walking the site.
+ */
+async function extraTargets(): Promise<Target[]> {
+  const targets: Target[] = [{ url: '/sitemap.xml', key: 'prerender/sitemap.xml', label: 'sitemap' }];
+
+  for (const author of CURATED_AUTHORS) {
+    const slug = encodeURIComponent(author.slug);
+    targets.push({
+      url: `/author/${slug}`,
+      key: `prerender/author/${author.slug}.html`,
+      label: `author ${author.slug}`
+    });
+    targets.push({
+      url: `/en/author/${slug}`,
+      key: `prerender/en-author/${author.slug}.html`,
+      label: `en author ${author.slug}`
+    });
+  }
+
+  for (const category of await categoryList()) {
+    const slug = encodeURIComponent(category.slug);
+    const english = category.lang === 'en';
+    targets.push({
+      url: english ? `/en/${slug}` : `/${slug}`,
+      key: `prerender/${english ? 'en-category' : 'category'}/${category.slug}.html`,
+      label: `${english ? 'en ' : ''}category ${category.slug}`
+    });
+  }
+
+  return targets;
+}
+
 async function store(key: string, html: string): Promise<boolean> {
   const response = await fetch(
     `${SITE}/__meta/prerender?key=${encodeURIComponent(key)}`,
@@ -122,10 +177,14 @@ async function main(): Promise<void> {
 
   const books = await catalogue();
   const existing = await storedKeys();
-  const missing = books.filter((book) => !existing.has(storageKey(book)));
+  const targets: Target[] = [
+    ...books.map((book) => ({ url: pagePath(book), key: storageKey(book), label: book.slug })),
+    ...(await extraTargets())
+  ];
+  const missing = targets.filter((target) => !existing.has(target.key));
 
   console.log(
-    `prerender: ${books.length} books, ${existing.size} stored, ${missing.length} missing, rendering up to ${LIMIT}`
+    `prerender: ${targets.length} pages (${books.length} books), ${existing.size} stored, ${missing.length} missing, rendering up to ${LIMIT}`
   );
 
   let rendered = 0;
@@ -145,25 +204,26 @@ async function main(): Promise<void> {
   // turns a seven-hour pass into one.
   const runners = Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
     while (next < queue.length) {
-      const book = queue[next++];
+      const target = queue[next++];
       try {
-        const response = await fetch(ORIGIN + pagePath(book), { headers: { accept: 'text/html' } });
+        const response = await fetch(ORIGIN + target.url, { headers: { accept: 'text/html' } });
         if (!response.ok) {
           failed += 1;
-          note(`${response.status} ${book.slug}`);
-          console.warn(`  skip ${response.status} ${book.slug}`);
+          note(`${response.status} ${target.label}`);
+          console.warn(`  skip ${response.status} ${target.label}`);
           continue;
         }
 
         const html = await response.text();
-        if (!html.includes('</html>')) {
+        const complete = html.includes('</html>') || html.includes('</urlset>');
+        if (!complete) {
           failed += 1;
-          note(`incomplete ${book.slug}`);
-          console.warn(`  skip incomplete ${book.slug}`);
+          note(`incomplete ${target.label}`);
+          console.warn(`  skip incomplete ${target.label}`);
           continue;
         }
 
-        if (!(await store(storageKey(book), html))) {
+        if (!(await store(target.key, html))) {
           storeFailures += 1;
           continue;
         }
@@ -175,8 +235,8 @@ async function main(): Promise<void> {
         }
       } catch (error) {
         failed += 1;
-        note(`error ${book.slug}: ${error instanceof Error ? error.message : String(error)}`);
-        console.warn(`  error ${book.slug}: ${error instanceof Error ? error.message : String(error)}`);
+        note(`error ${target.label}: ${error instanceof Error ? error.message : String(error)}`);
+        console.warn(`  error ${target.label}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
   });
@@ -190,6 +250,7 @@ async function main(): Promise<void> {
   const summary = {
     finishedAt: new Date().toISOString(),
     catalogue: books.length,
+    targets: targets.length,
     storedBefore: existing.size,
     missing: missing.length,
     rendered,

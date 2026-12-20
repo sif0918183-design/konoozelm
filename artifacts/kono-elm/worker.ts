@@ -214,17 +214,74 @@ const PRERENDER_KEY_PREFIX = 'prerender/';
  * renders each page outside the Worker and parks the finished HTML here, so a
  * request is one object read instead of a render.
  */
-function prerenderKey(pathname: string): string | null {
-  const match = pathname.match(/^\/(en\/)?book\/(.+)$/);
-  if (!match) return null;
-  let slug: string;
+const PRERENDER_ROOT_STATIC = new Set([
+  'about-us',
+  'contact-us',
+  'continue-reading',
+  'copyright-policy',
+  'donate',
+  'privacy-policy',
+  'terms-of-use',
+  'reader',
+  'admin',
+  'api',
+  'book',
+  'author',
+  'en',
+  'sitemap.xml',
+  'robots.txt',
+  'manifest.json'
+]);
+
+function decodeSlug(value: string): string | null {
   try {
-    slug = decodeURIComponent(match[2]);
+    const slug = decodeURIComponent(value);
+    return slug && !slug.includes('/') ? slug : null;
   } catch {
     return null;
   }
-  if (!slug || slug.includes('/')) return null;
-  return `${PRERENDER_KEY_PREFIX}${match[1] ? 'en' : 'ar'}/${slug}.html`;
+}
+
+/**
+ * A book page renders past the plan's ten-millisecond CPU budget on a cold
+ * cache, and Cloudflare answers 1102 instead of the page. The sitemap, the
+ * author pages and the category pages do the same, and a crawler that meets
+ * 1102 there stops walking the site. The build workflow renders all of them
+ * outside the Worker and parks the finished response here, so a request is one
+ * object read instead of a render.
+ */
+function prerenderKey(pathname: string): string | null {
+  if (pathname === '/sitemap.xml') return `${PRERENDER_KEY_PREFIX}sitemap.xml`;
+
+  const book = pathname.match(/^\/(en\/)?book\/(.+)$/);
+  if (book) {
+    const slug = decodeSlug(book[2]);
+    return slug ? `${PRERENDER_KEY_PREFIX}${book[1] ? 'en' : 'ar'}/${slug}.html` : null;
+  }
+
+  const author = pathname.match(/^\/(en\/)?author\/(.+)$/);
+  if (author) {
+    const slug = decodeSlug(author[2]);
+    return slug ? `${PRERENDER_KEY_PREFIX}${author[1] ? 'en-author' : 'author'}/${slug}.html` : null;
+  }
+
+  const english = pathname.match(/^\/en\/([^/]+)\/?$/);
+  if (english) {
+    const slug = decodeSlug(english[1]);
+    return slug && !PRERENDER_ROOT_STATIC.has(slug)
+      ? `${PRERENDER_KEY_PREFIX}en-category/${slug}.html`
+      : null;
+  }
+
+  const root = pathname.match(/^\/([^/]+)\/?$/);
+  if (root) {
+    const slug = decodeSlug(root[1]);
+    return slug && !PRERENDER_ROOT_STATIC.has(slug)
+      ? `${PRERENDER_KEY_PREFIX}category/${slug}.html`
+      : null;
+  }
+
+  return null;
 }
 
 async function servePrerendered(url: URL, env: Env): Promise<Response | null> {
@@ -237,7 +294,7 @@ async function servePrerendered(url: URL, env: Env): Promise<Response | null> {
   return new Response(object.body, {
     status: 200,
     headers: {
-      'content-type': 'text/html; charset=utf-8',
+      'content-type': key.endsWith('.xml') ? 'application/xml; charset=utf-8' : 'text/html; charset=utf-8',
       'cache-control': 'public, max-age=0, s-maxage=21600, stale-while-revalidate=86400',
       'x-huda-source': 'r2'
     }
@@ -308,6 +365,14 @@ const NOT_CACHEABLE = /^\/(api\/|admin|_next\/|cover\/|thumb\/)/;
  * first visitor renders, the rest are handed the stored copy.
  */
 async function htmlCache(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
+  // Checked before the cacheable test because the sitemap arrives without an
+  // HTML Accept header, and a stored page must be served whatever the client
+  // asked for.
+  if (request.method === 'GET') {
+    const prerendered = await servePrerendered(url, env);
+    if (prerendered) return prerendered;
+  }
+
   const cacheable =
     request.method === 'GET' &&
     !NOT_CACHEABLE.test(url.pathname) &&
@@ -319,9 +384,6 @@ async function htmlCache(request: Request, url: URL, env: Env, ctx: ExecutionCon
   const key = new Request(url.toString(), { method: 'GET' });
   const hit = await cache.match(key);
   if (hit) return hit;
-
-  const prerendered = await servePrerendered(url, env);
-  if (prerendered) return prerendered;
 
   let response: Response;
   try {
