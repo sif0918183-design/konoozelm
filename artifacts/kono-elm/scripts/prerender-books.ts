@@ -84,7 +84,7 @@ function storageKey(book: BookRef): string {
   return `prerender/${book.lang}/${book.slug}.html`;
 }
 
-async function store(key: string, html: string): Promise<void> {
+async function store(key: string, html: string): Promise<boolean> {
   const response = await fetch(
     `${SITE}/__meta/prerender?key=${encodeURIComponent(key)}`,
     {
@@ -93,12 +93,31 @@ async function store(key: string, html: string): Promise<void> {
       body: html
     }
   );
-  if (!response.ok) fail(`store failed for ${key}: ${response.status} ${await response.text()}`);
+  if (response.ok) return true;
+
+  console.warn(`  store failed ${response.status} for ${key}: ${(await response.text()).slice(0, 200)}`);
+  return false;
+}
+
+/**
+ * A rejected token and a Worker that predates the endpoint look the same from
+ * the render loop, and both waste a full run. Ask once, up front, and say which
+ * one it is.
+ */
+async function preflight(): Promise<void> {
+  const response = await fetch(`${SITE}/__meta/prerender`, {
+    headers: { 'x-admin-token': ADMIN_PASSWORD }
+  });
+  if (response.status === 401) fail('the Worker rejected ADMIN_PASSWORD');
+  if (response.status === 404) fail('the deployed Worker has no /__meta/prerender endpoint yet');
+  if (!response.ok) fail(`preflight failed: ${response.status} ${await response.text()}`);
 }
 
 async function main(): Promise<void> {
   if (!SUPABASE_KEY) fail('SUPABASE_SERVICE_ROLE_KEY or SUPABASE_ANON_KEY is required');
   if (!ADMIN_PASSWORD) fail('ADMIN_PASSWORD is required');
+
+  await preflight();
 
   const books = await catalogue();
   const existing = await storedKeys();
@@ -110,6 +129,7 @@ async function main(): Promise<void> {
 
   let rendered = 0;
   let failed = 0;
+  let storeFailures = 0;
 
   for (const book of missing.slice(0, LIMIT)) {
     const url = ORIGIN + pagePath(book);
@@ -128,7 +148,10 @@ async function main(): Promise<void> {
         continue;
       }
 
-      await store(storageKey(book), html);
+      if (!(await store(storageKey(book), html))) {
+        storeFailures += 1;
+        continue;
+      }
       rendered += 1;
       if (rendered % 25 === 0) console.log(`  rendered ${rendered}`);
     } catch (error) {
@@ -137,7 +160,11 @@ async function main(): Promise<void> {
     }
   }
 
-  console.log(`prerender: done, ${rendered} stored, ${failed} failed, ${missing.length - rendered} left for later`);
+  console.log(
+    `prerender: done, ${rendered} stored, ${failed} render failures, ${storeFailures} store failures, ` +
+      `${Math.max(0, missing.length - rendered - storeFailures)} left for later`
+  );
+  if (storeFailures > 0 && rendered === 0) fail('nothing could be stored');
 }
 
 main().catch((error) => fail(error instanceof Error ? error.message : String(error)));

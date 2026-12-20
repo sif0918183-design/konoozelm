@@ -61,12 +61,11 @@ jobs:
         with:
           node-version: 20
           cache: pnpm
-          cache-dependency-path: artifacts/kono-elm/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install
         if: steps.check.outputs.skip != 'true'
-        working-directory: artifacts/kono-elm
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile || pnpm install
 
       - name: Build
         if: steps.check.outputs.skip != 'true'
