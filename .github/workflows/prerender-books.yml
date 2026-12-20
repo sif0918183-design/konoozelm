@@ -98,6 +98,7 @@ jobs:
             if curl -sf -o /dev/null http://127.0.0.1:3000/; then break; fi
             sleep 2
           done
+          echo "local server: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)"
           pnpm exec tsx scripts/prerender-books.ts
 
       - name: Server log tail

@@ -164,7 +164,7 @@ async function main(): Promise<void> {
     `prerender: done, ${rendered} stored, ${failed} render failures, ${storeFailures} store failures, ` +
       `${Math.max(0, missing.length - rendered - storeFailures)} left for later`
   );
-  if (storeFailures > 0 && rendered === 0) fail('nothing could be stored');
+  if (missing.length > 0 && rendered === 0) fail('no page could be rendered or stored');
 }
 
 main().catch((error) => fail(error instanceof Error ? error.message : String(error)));
