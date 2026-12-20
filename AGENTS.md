@@ -307,6 +307,10 @@ Supabase is deliberately not used for this: no schema change was possible from
 the app, and keeping the blobs out of `seo_books` keeps the 500 MB free tier
 untouched. Never add these blobs to a `select('*')` list query.
 
+Workflow YAML must be checked with a loader that rejects duplicate keys:
+PyYAML keeps the last value silently, so `if:` written twice in one step passes
+a naive parse and GitHub rejects the whole file with "Invalid workflow file".
+
 ## Book pages are prerendered in Actions and served from R2
 
 A cold book page costs about **54 ms of CPU**. The Workers free plan allows

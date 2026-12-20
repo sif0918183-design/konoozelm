@@ -35,7 +35,6 @@ jobs:
       PRERENDER_META_BASE: https://hudalibrary.com
       SITE_URL: https://hudalibrary.com
       PRERENDER_ORIGIN: http://127.0.0.1:3000
-      PRERENDER_LIMIT: ${{ inputs.limit || '9000' }}
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - name: Check credentials
@@ -92,6 +91,8 @@ jobs:
       - name: Serve and render
         if: steps.check.outputs.skip != 'true'
         working-directory: artifacts/kono-elm
+        env:
+          PRERENDER_LIMIT: ${{ inputs.limit || '9000' }}
         run: |
           pnpm exec next start -p 3000 > /tmp/next.log 2>&1 &
           for i in $(seq 1 60); do
@@ -102,6 +103,5 @@ jobs:
           pnpm exec tsx scripts/prerender-books.ts
 
       - name: Server log tail
-        if: steps.check.outputs.skip != 'true'
         if: always()
         run: tail -40 /tmp/next.log || true
