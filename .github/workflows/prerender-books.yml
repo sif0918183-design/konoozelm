@@ -63,6 +63,23 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
+      - name: Diagnose credentials
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          echo "node: $(node -v)  pnpm: $(pnpm -v)"
+          node -e '
+            const key = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+            console.log("supabase key length:", key.length);
+            const payload = key.split(".")[1];
+            if (!payload) { console.log("supabase key is not a JWT"); process.exit(0); }
+            try {
+              const claims = JSON.parse(Buffer.from(payload, "base64url").toString());
+              console.log("supabase role:", claims.role, "| project ref:", claims.ref, "| expected ref: ngguypbttfbgragcldxo");
+            } catch (error) {
+              console.log("supabase key payload unreadable:", error.message);
+            }
+          '
+
       - name: Install
         if: steps.check.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile || pnpm install
