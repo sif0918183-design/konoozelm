@@ -131,6 +131,10 @@ async function main(): Promise<void> {
   let rendered = 0;
   let failed = 0;
   let storeFailures = 0;
+  const failureSamples: string[] = [];
+  const note = (message: string) => {
+    if (failureSamples.length < 10) failureSamples.push(message);
+  };
   const started = Date.now();
 
   const queue = missing.slice(0, LIMIT);
@@ -146,6 +150,7 @@ async function main(): Promise<void> {
         const response = await fetch(ORIGIN + pagePath(book), { headers: { accept: 'text/html' } });
         if (!response.ok) {
           failed += 1;
+          note(`${response.status} ${book.slug}`);
           console.warn(`  skip ${response.status} ${book.slug}`);
           continue;
         }
@@ -153,6 +158,7 @@ async function main(): Promise<void> {
         const html = await response.text();
         if (!html.includes('</html>')) {
           failed += 1;
+          note(`incomplete ${book.slug}`);
           console.warn(`  skip incomplete ${book.slug}`);
           continue;
         }
@@ -169,6 +175,7 @@ async function main(): Promise<void> {
         }
       } catch (error) {
         failed += 1;
+        note(`error ${book.slug}: ${error instanceof Error ? error.message : String(error)}`);
         console.warn(`  error ${book.slug}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
@@ -180,6 +187,21 @@ async function main(): Promise<void> {
     `prerender: done, ${rendered} stored, ${failed} render failures, ${storeFailures} store failures, ` +
       `${Math.max(0, missing.length - rendered - storeFailures)} left for later`
   );
+  const summary = {
+    finishedAt: new Date().toISOString(),
+    catalogue: books.length,
+    storedBefore: existing.size,
+    missing: missing.length,
+    rendered,
+    renderFailures: failed,
+    storeFailures,
+    minutes: Math.round((Date.now() - started) / 600),
+    concurrency: CONCURRENCY,
+    samples: failureSamples
+  };
+  await store('prerender/last-run.json', JSON.stringify(summary, null, 2));
+  console.log(`prerender: summary ${JSON.stringify(summary)}`);
+
   if (missing.length > 0 && rendered === 0) fail('no page could be rendered or stored');
 }
 

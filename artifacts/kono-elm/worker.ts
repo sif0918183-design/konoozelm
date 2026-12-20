@@ -250,7 +250,28 @@ async function prerenderStoreHandler(request: Request, url: URL, env: Env): Prom
   }
 
   if (request.method === 'GET') {
+    const single = url.searchParams.get('key');
+    if (single) {
+      const object = await env.NEXT_INC_CACHE_R2_BUCKET.get(single);
+      if (!object) return new Response('not found', { status: 404 });
+      return new Response(object.body, {
+        headers: { 'content-type': object.httpMetadata?.contentType || 'application/octet-stream' }
+      });
+    }
+
     const prefix = url.searchParams.get('prefix') || PRERENDER_KEY_PREFIX;
+    if (url.searchParams.get('count') === '1') {
+      let total = 0;
+      let cursor: string | undefined;
+      for (let page = 0; page < 20; page += 1) {
+        const listed = await env.NEXT_INC_CACHE_R2_BUCKET.list({ prefix, limit: 1000, cursor });
+        total += listed.objects.length;
+        if (!listed.truncated) break;
+        cursor = listed.cursor;
+      }
+      return Response.json({ count: total });
+    }
+
     const listed = await env.NEXT_INC_CACHE_R2_BUCKET.list({
       prefix,
       limit: 1000,
