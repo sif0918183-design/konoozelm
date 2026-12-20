@@ -338,7 +338,11 @@ async function prerenderStoreHandler(request: Request, url: URL, env: Env): Prom
     if (!body.byteLength || body.byteLength > 8_000_000) {
       return new Response('bad payload', { status: 413 });
     }
-    const encoding = request.headers.get('content-encoding') === 'gzip' ? 'gzip' : undefined;
+    // Cloudflare decodes or drops a request's content-encoding before the Worker
+    // sees it, so the stored bytes are checked for the gzip magic instead.
+    const bytes = new Uint8Array(body, 0, 2);
+    const gzipped = bytes.length === 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+    const encoding = gzipped ? 'gzip' : undefined;
     await env.NEXT_INC_CACHE_R2_BUCKET.put(key, body, {
       httpMetadata: {
         contentType: key.endsWith('.xml') ? 'application/xml; charset=utf-8' : 'text/html; charset=utf-8',
