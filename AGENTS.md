@@ -307,6 +307,11 @@ Supabase is deliberately not used for this: no schema change was possible from
 the app, and keeping the blobs out of `seo_books` keeps the 500 MB free tier
 untouched. Never add these blobs to a `select('*')` list query.
 
+`worker.ts` is excluded from `tsconfig.json`, so `tsc --noEmit` never sees it and
+a syntax error there passes every local check while `wrangler deploy` refuses to
+bundle it. Run `npx wrangler deploy --dry-run` before pushing any change to the
+Worker; it bundles with esbuild and prints the upload size.
+
 Workflow YAML must be checked with a loader that rejects duplicate keys:
 PyYAML keeps the last value silently, so `if:` written twice in one step passes
 a naive parse and GitHub rejects the whole file with "Invalid workflow file".

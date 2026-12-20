@@ -318,14 +318,6 @@ async function prerenderStoreHandler(request: Request, url: URL, env: Env): Prom
     }
 
     const prefix = url.searchParams.get('prefix') || PRERENDER_KEY_PREFIX;
-    const listed = await env.NEXT_INC_CACHE_R2_BUCKET.list({ prefix, limit: 1000, cursor });
-        total += listed.objects.length;
-        if (!listed.truncated) break;
-        cursor = listed.cursor;
-      }
-      return Response.json({ count: total });
-    }
-
     const listed = await env.NEXT_INC_CACHE_R2_BUCKET.list({
       prefix,
       limit: 1000,
