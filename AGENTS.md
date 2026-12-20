@@ -316,6 +316,27 @@ Workflow YAML must be checked with a loader that rejects duplicate keys:
 PyYAML keeps the last value silently, so `if:` written twice in one step passes
 a naive parse and GitHub rejects the whole file with "Invalid workflow file".
 
+## How to check the prerender state without Actions access
+
+The job writes `prerender/last-run.json` to R2 and the Worker exposes it, so a
+run can be reviewed from a shell:
+
+```
+TOKEN=<ADMIN_PASSWORD>
+curl -s -H "x-admin-token: $TOKEN" "https://hudalibrary.com/__meta/prerender?key=prerender%2Flast-run.json"
+curl -s -H "x-admin-token: $TOKEN" "https://hudalibrary.com/__meta/prerender?prefix=prerender/author/"
+```
+
+`GET ?prefix=` lists keys a thousand at a time, so counting the whole store means
+paging through the cursor; a single request that lists everything exceeds the CPU
+budget and answers 1102.
+
+Current coverage: 8,781 stored responses — 8,672 book pages, 27 author pages, the
+Arabic and English category pages, both home pages and the sitemap. A request
+served from R2 carries `x-huda-source: r2`. Pages are stored as rendered and the
+edge compresses them on the way out; storing them compressed reached crawlers as
+binary.
+
 ## Book pages are prerendered in Actions and served from R2
 
 A cold book page costs about **54 ms of CPU**. The Workers free plan allows
