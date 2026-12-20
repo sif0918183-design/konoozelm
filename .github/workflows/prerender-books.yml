@@ -89,6 +89,13 @@ jobs:
         working-directory: artifacts/kono-elm
         run: pnpm run build
 
+      # Chunks are content-addressed, so this only adds names R2 does not have
+      # yet and keeps pages from older builds interactive.
+      - name: Archive static chunks
+        if: steps.check.outputs.skip != 'true'
+        working-directory: artifacts/kono-elm
+        run: pnpm exec tsx scripts/archive-assets.ts
+
       - name: Serve and render
         if: steps.check.outputs.skip != 'true'
         working-directory: artifacts/kono-elm

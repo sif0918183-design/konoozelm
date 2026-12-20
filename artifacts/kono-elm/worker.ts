@@ -333,7 +333,8 @@ async function prerenderStoreHandler(request: Request, url: URL, env: Env): Prom
 
   if (request.method === 'POST') {
     const key = url.searchParams.get('key');
-    if (!key || !key.startsWith(PRERENDER_KEY_PREFIX) || key.includes('..')) {
+    const allowed = key.startsWith(PRERENDER_KEY_PREFIX) || key.startsWith(`${ASSET_FALLBACK_PREFIX}/`);
+    if (!key || !allowed || key.includes('..')) {
       return new Response('bad key', { status: 400 });
     }
     const body = await request.arrayBuffer();
@@ -347,7 +348,11 @@ async function prerenderStoreHandler(request: Request, url: URL, env: Env): Prom
     const encoding = gzipped ? 'gzip' : undefined;
     await env.NEXT_INC_CACHE_R2_BUCKET.put(key, body, {
       httpMetadata: {
-        contentType: key.endsWith('.xml') ? 'application/xml; charset=utf-8' : 'text/html; charset=utf-8',
+        contentType: key.startsWith(`${ASSET_FALLBACK_PREFIX}/`)
+          ? assetContentType(key)
+          : key.endsWith('.xml')
+            ? 'application/xml; charset=utf-8'
+            : 'text/html; charset=utf-8',
         ...(encoding ? { contentEncoding: encoding } : {})
       }
     });
@@ -529,8 +534,51 @@ async function metaCursorHandler(request: Request, url: URL, env: Env): Promise<
   });
 }
 
+const ASSET_FALLBACK_PREFIX = 'assets';
+
+function assetContentType(pathname: string): string {
+  if (pathname.endsWith('.js')) return 'text/javascript; charset=utf-8';
+  if (pathname.endsWith('.css')) return 'text/css; charset=utf-8';
+  if (pathname.endsWith('.json')) return 'application/json; charset=utf-8';
+  if (pathname.endsWith('.svg')) return 'image/svg+xml';
+  if (pathname.endsWith('.woff2')) return 'font/woff2';
+  if (pathname.endsWith('.woff')) return 'font/woff';
+  if (pathname.endsWith('.png')) return 'image/png';
+  if (pathname.endsWith('.webp')) return 'image/webp';
+  return 'application/octet-stream';
+}
+
+/**
+ * A stored page names the script chunks of the build that rendered it. A new
+ * deploy drops the chunks it no longer ships, and the page then hydrates from
+ * nothing: every button on it, including the donation modal, stops working
+ * until the page is rendered again. Each build copies its static files into R2,
+ * so a chunk that the current deployment dropped is still served from there.
+ */
+async function archivedAsset(url: URL, env: Env): Promise<Response | null> {
+  if (!url.pathname.startsWith('/_next/static/')) return null;
+  const object = await env.NEXT_INC_CACHE_R2_BUCKET.get(`${ASSET_FALLBACK_PREFIX}${url.pathname}`).catch(
+    () => null
+  );
+  if (!object) return null;
+
+  return new Response(object.body, {
+    status: 200,
+    headers: {
+      'content-type': assetContentType(url.pathname),
+      'cache-control': 'public, max-age=31536000, immutable',
+      'x-huda-source': 'r2-asset'
+    }
+  });
+}
+
 async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
+
+  if (request.method === 'GET' && url.pathname.startsWith('/_next/static/')) {
+    const archived = await archivedAsset(url, env);
+    if (archived) return archived;
+  }
   if (url.pathname.startsWith(COVER_PREFIX)) {
     return imageProxy(request, url, ctx, false);
   }
