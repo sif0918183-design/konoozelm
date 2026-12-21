@@ -558,12 +558,20 @@ function assetContentType(pathname: string): string {
 async function archivedAsset(url: URL, env: Env): Promise<Response | null> {
   if (!url.pathname.startsWith('/_next/static/')) return null;
 
-  // A route chunk such as app/book/[slug]/page-*.js is stored under its plain
-  // name but requested percent-encoded, so both spellings are tried.
-  const names = [`${ASSET_FALLBACK_PREFIX}${url.pathname}`];
+  // A route chunk such as app/book/[slug]/page-*.js is stored under whichever
+  // spelling the archiving build wrote, and the platform may hand the request
+  // over decoded or encoded, so every spelling is tried.
+  const names: string[] = [];
+  const push = (candidate: string) => {
+    const name = `${ASSET_FALLBACK_PREFIX}${candidate}`;
+    if (!names.includes(name)) names.push(name);
+  };
+
+  push(url.pathname);
   try {
     const decoded = decodeURIComponent(url.pathname);
-    if (decoded !== url.pathname) names.push(`${ASSET_FALLBACK_PREFIX}${decoded}`);
+    push(decoded);
+    push(encodeURI(decoded));
   } catch {
     // a malformed escape cannot name a stored file
   }
