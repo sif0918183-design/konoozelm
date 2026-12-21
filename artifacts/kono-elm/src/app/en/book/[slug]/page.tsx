@@ -495,18 +495,6 @@ export default async function EnglishBookPage({ params }: Props) {
                     {storedMeta.excerpt}
                     <span className="text-gray-400"> …</span>
                   </blockquote>
-                  <p className="mt-3 text-sm text-gray-500">
-                    {'Excerpt from the scanned edition'}
-                    {' · '}
-                    <a
-                      href={`https://archive.org/details/${finalArchiveId}`}
-                      target="_blank"
-                      rel="noopener noreferrer nofollow"
-                      className="text-primary-800 underline decoration-primary-300 underline-offset-2 hover:text-primary-900"
-                    >
-                      {'Continue reading on archive.org'}
-                    </a>
-                  </p>
                 </section>
               ) : null}
 

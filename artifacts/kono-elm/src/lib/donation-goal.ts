@@ -56,3 +56,19 @@ export function progressPercent(summary: DonationSummary): number {
   if (summary.goal <= 0) return 0;
   return Math.min(100, Math.round((summary.collected / summary.goal) * 100));
 }
+
+/**
+ * The goal and the month's total move whenever the admin saves a setting or
+ * records a transfer, so every caller re-reads them instead of trusting a
+ * cached body.
+ */
+export async function fetchDonationSummary(): Promise<DonationSummary | null> {
+  try {
+    const response = await fetch(`/api/donations/summary?t=${Date.now()}`, { cache: 'no-store' });
+    if (!response.ok) return null;
+    return (await response.json()) as DonationSummary;
+  } catch (error) {
+    console.error('Error loading donation summary:', error);
+    return null;
+  }
+}

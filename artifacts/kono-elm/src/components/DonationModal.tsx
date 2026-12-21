@@ -20,7 +20,7 @@ import {
 import { translations, type Language } from '@/lib/translations';
 import QRCodeDisplay from './QRCodeDisplay';
 import DonationGoal from './DonationGoal';
-import { formatAmount, type DonationSummary } from '@/lib/donation-goal';
+import { fetchDonationSummary, formatAmount, type DonationSummary } from '@/lib/donation-goal';
 
 export interface DonationSettings {
   enabled: boolean;
@@ -101,12 +101,9 @@ export default function DonationModal({
   useEffect(() => {
     if (isOpen) {
       trackEvent('donation_modal_opened');
-      if (!summary) {
-        fetch('/api/donations/summary')
-          .then((res) => res.json())
-          .then((data: DonationSummary) => setSummary(data))
-          .catch((err) => console.error('Error loading donation summary:', err));
-      }
+      fetchDonationSummary().then((data) => {
+        if (data) setSummary(data);
+      });
       if (!settings) {
         setIsLoadingSettings(true);
         fetch('/api/donations/settings')

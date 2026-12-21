@@ -23,7 +23,7 @@ import {
 import { translations, type Language } from '@/lib/translations';
 import QRCodeDisplay from './QRCodeDisplay';
 import DonationGoal from './DonationGoal';
-import type { DonationSummary } from '@/lib/donation-goal';
+import { fetchDonationSummary, type DonationSummary } from '@/lib/donation-goal';
 import { DonationSettings } from './DonationModal';
 
 interface DonateContentProps {
@@ -69,10 +69,9 @@ export default function DonateContent({ lang, initialSettings = null }: DonateCo
   }, [settings]);
 
   useEffect(() => {
-    fetch('/api/donations/summary')
-      .then((res) => res.json())
-      .then((data: DonationSummary) => setSummary(data))
-      .catch((err) => console.error('Error loading donation summary:', err));
+    fetchDonationSummary().then((data) => {
+      if (data) setSummary(data);
+    });
   }, []);
 
   const currency = settings?.currency || 'USDT';

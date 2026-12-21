@@ -6,7 +6,7 @@ import { Heart } from 'lucide-react';
 import { translations, type Language } from '@/lib/translations';
 import DonationModal, { DonationSettings } from './DonationModal';
 import DonationPrompt from './DonationPrompt';
-import type { DonationSummary } from '@/lib/donation-goal';
+import { fetchDonationSummary, type DonationSummary } from '@/lib/donation-goal';
 
 interface DonationWidgetProps {
   lang?: Language;
@@ -31,10 +31,9 @@ export default function DonationWidget({ lang: layoutLang = 'ar' }: DonationWidg
   const t = translations[lang];
 
   const loadSummary = useCallback(() => {
-    fetch('/api/donations/summary')
-      .then((res) => res.json())
-      .then((data: DonationSummary) => setSummary(data))
-      .catch((err) => console.error('Failed to load donation summary:', err));
+    fetchDonationSummary().then((data) => {
+      if (data) setSummary(data);
+    });
   }, []);
 
   useEffect(() => {

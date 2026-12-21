@@ -48,18 +48,25 @@ export async function GET() {
         summary.note_en = settings.goal_note_en || '';
       }
 
+      // The month is cut here rather than in the query: a timestamp column that
+      // is text, or a client that trims range filters, silently returns nothing.
       const { data: rows, error } = await client
         .from('donations')
-        .select('amount, created_at')
-        .eq('status', 'verified')
-        .gte('created_at', monthStart.toISOString())
-        .lt('created_at', nextMonth.toISOString());
+        .select('amount, status, created_at')
+        .eq('status', 'verified');
 
-      if (!error && rows) {
-        summary.collected = rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
-        summary.donors = rows.length;
-      } else if (error) {
-        console.error('Error summing donations:', error);
+      if (error) {
+        console.error('Error reading verified donations:', error.message);
+      } else if (rows) {
+        const from = monthStart.getTime();
+        const until = nextMonth.getTime();
+        const thisMonth = rows.filter((row) => {
+          const at = Date.parse(String(row.created_at));
+          return Number.isFinite(at) && at >= from && at < until;
+        });
+
+        summary.collected = thisMonth.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+        summary.donors = thisMonth.length;
       }
     } catch (err) {
       console.error('Error building donation summary:', err);
@@ -71,6 +78,6 @@ export async function GET() {
   summary.progress = summary.goal > 0 ? Math.min(1, summary.collected / summary.goal) : 0;
 
   return NextResponse.json(summary, {
-    headers: { 'cache-control': 'public, s-maxage=60, stale-while-revalidate=300' }
+    headers: { 'cache-control': 'no-store' }
   });
 }
