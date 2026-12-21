@@ -516,3 +516,28 @@ ending, or a single Latin word - and `isPlausibleDescription()` drops blurbs wit
 fewer than three words. Both run at render time, so tuning them never needs a
 re-sweep, and `bookFromStoredMeta()` applies them before the client component
 receives the object.
+
+## Deploy and caching (verified 2026-12-21)
+
+- A push to `main` triggers the Cloudflare build on its own; the new version is
+  live about ten minutes later. Probe with a route that only exists in the new
+  commit, or with a response header, before assuming a fix is deployed.
+- A GET route handler that never reads request state has its response reused for
+  hours (the opennext incremental cache keeps it per URL, query string included).
+  Anything the admin can change must read `cookies()`/`headers()` and answer with
+  `cache-control: no-store`.
+- `htmlCache` in `worker.ts` stores HTML for six hours, so a new client bundle is
+  only picked up on a hard reload or a fresh query string.
+- The donation goal card and the dialog both read `/api/donations/summary?t=<now>`
+  when they mount or open, so a dashboard change shows up without a deploy.
+
+## Book automation
+
+- `scripts/auto-add-books.ts` walks sections in dashboard order, `ar` then `en`,
+  `booksPerCategory` books per section, and resumes from the cursor kept in
+  `automation_settings.last_run_summary.cursor`.
+- `.github/workflows/auto-add-books.yml` sets `BOOK_COMPLETENESS=strict`,
+  `MIN_BOOK_PAGES=20` and `MAX_BOOKS_PER_RUN=45`. Those env values win over the
+  dashboard's `minBookPages` and `maxBooksPerRun` fields.
+- The dashboard switch `automation_settings.enabled` is authoritative, and the
+  workflow exits immediately while it is off.
