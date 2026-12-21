@@ -557,3 +557,11 @@ receives the object.
 - `/api/admin/suggest` gates every row it is handed, so a page of 400 rows blows
   the budget on its own. It is capped at 60 rows per request now, and the sweep
   asks for 30.
+- A book URL of the old `title--archiveId` shape never reaches the renderer:
+  `prerender/alias/<lang>/<archiveId>` holds the canonical slug, so the Worker
+  answers 308 from one read. Without the alias it serves the page stored under
+  that exact slug, and otherwise a static 404. That is what keeps a crawler
+  holding old links from spending the budget, and it also removes the JIT path
+  that fetched archive.org and wrote a row for an id nobody had added.
+- `scripts/prerender-books.ts` refreshes those aliases for rows whose `slug` is
+  still the old shape, so new books keep the mapping current.
