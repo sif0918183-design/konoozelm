@@ -1,9 +1,12 @@
+import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { checkAuth } from '@/lib/admin-auth';
 import { supabaseAdmin, supabase } from '@/lib/supabase';
 import { DEFAULT_MONTHLY_GOAL, monthLabel, type DonationSummary } from '@/lib/donation-goal';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+export const fetchCache = 'force-no-store';
 
 /**
  * One month of verified donations against the goal the admin set. Nothing here
@@ -11,6 +14,10 @@ export const dynamic = 'force-dynamic';
  * donations, so a manual entry from the admin counts the same as a site payment.
  */
 export async function GET(request: Request) {
+  // Reading a request-scoped API is what tells the platform this answer may not
+  // be reused: without it the first render of the day was served for hours.
+  cookies();
+
   const now = new Date();
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
