@@ -541,3 +541,19 @@ receives the object.
   dashboard's `minBookPages` and `maxBooksPerRun` fields.
 - The dashboard switch `automation_settings.enabled` is authoritative, and the
   workflow exits immediately while it is off.
+
+## CPU budget on the free plan
+
+- The free plan gives 10ms of CPU per request; a Next.js render costs more, and
+  Cloudflare answers 1102. The stored pages in R2 are the only reason book and
+  section pages stay under it.
+- `/__meta/prerender` serves the store. A page answers with `x-huda-source: r2`
+  when it came from R2; no header means the request was rendered. Sampling
+  `https://hudalibrary.com/book/<slug>?probe=1` is the quickest way to tell
+  whether a URL is covered.
+- `worker.ts` answers crawler junk (`/.env`, `/wp-login.php`, any `*.php`) with a
+  static 404, keeps rendered 404s in the edge cache for an hour, and shares one
+  cached render between every `/reader?pdf=…` variant.
+- `/api/admin/suggest` gates every row it is handed, so a page of 400 rows blows
+  the budget on its own. It is capped at 60 rows per request now, and the sweep
+  asks for 30.
