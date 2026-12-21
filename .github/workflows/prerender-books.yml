@@ -10,6 +10,10 @@ name: Prerender book pages
 on:
   schedule:
     - cron: '15 2 * * *'
+  # A push to this branch is the switch that renders the whole catalogue again
+  # after a layout change; the branch is deleted once the run passes.
+  push:
+    branches: [refresh-catalogue]
   workflow_dispatch:
     inputs:
       limit:
@@ -108,7 +112,7 @@ jobs:
           PRERENDER_CONCURRENCY: '6'
           # A slice of stored pages is rendered again each run, so a layout
           # change reaches the catalogue without a full rebuild.
-          PRERENDER_REFRESH: ${{ inputs.refresh || '150' }}
+          PRERENDER_REFRESH: ${{ inputs.refresh || '9000' }}
         run: |
           pnpm exec next start -p 3000 > /tmp/next.log 2>&1 &
           for i in $(seq 1 60); do
