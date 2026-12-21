@@ -365,6 +365,51 @@ async function prerenderStoreHandler(request: Request, url: URL, env: Env): Prom
 const NOT_CACHEABLE = /^\/(api\/|admin|_next\/|cover\/|thumb\/)/;
 
 /**
+ * Crawlers spend most of the day asking for files this site never had:
+ * `/wp-login.php`, `/.env`, a stray archive. Each miss used to reach the
+ * renderer, and a render costs more than the free plan's ten milliseconds of
+ * CPU, so a burst of them reads as an outage. Answering here spends nothing.
+ */
+const JUNK_FILE =
+  /\.(php\d?|asp|aspx|jsp|cgi|env|sql|git|svn|bak|old|swp|ini|log|zip|tar|gz|tgz|rar|7z|exe|sh|pl|py|rb|yml|yaml|conf|config|json5)$/i;
+
+const JUNK_PREFIXES = [
+  '/wp-', '/wordpress', '/xmlrpc', '/phpmyadmin', '/pma', '/cgi-bin', '/vendor/',
+  '/solr/', '/manager/', '/actuator', '/console', '/owa/', '/autodiscover', '/hnap',
+  '/boaform', '/telescope', '/graphql', '/.git', '/.env', '/.svn', '/.aws', '/.ssh',
+  '/setup', '/install', '/shell', '/config'
+];
+
+/** Last segment is a slug we publish; the junk rules never second-guess those. */
+const CONTENT_PREFIX =
+  /^\/(?:book|author|en\/book|en\/author|reader|api\/|admin|__meta|book-meta|cover|thumb|_next)\//;
+
+function isJunkPath(pathname: string): boolean {
+  if (CONTENT_PREFIX.test(pathname)) return false;
+  if (JUNK_FILE.test(pathname)) return true;
+  return JUNK_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
+const NOT_FOUND_HTML = `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>الصفحة غير موجودة | مكتبة الهدى</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f8fafc;color:#0f172a}main{text-align:center;padding:2rem}a{color:#0f5132;font-weight:700}</style></head><body><main><h1>الصفحة غير موجودة</h1><p>The page you asked for is not here.</p><p><a href="/">العودة إلى المكتبة</a> · <a href="/en">Back to the library</a></p></main></body></html>`;
+
+function staticNotFound(): Response {
+  return new Response(NOT_FOUND_HTML, {
+    status: 404,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'public, max-age=86400',
+      'x-robots-tag': 'noindex'
+    }
+  });
+}
+
+/** The API prefixes that exist; any other /api/ path is a miss, not a page. */
+const KNOWN_API = ['/api/admin/', '/api/automation/', '/api/donations/', '/api/download', '/api/pdf-proxy'];
+
+/** Pages whose query string is read in the browser, so one render serves all. */
+const CLIENT_SHELL = /^\/(?:reader|continue-reading|en\/continue-reading)\/?$/;
+
+/**
  * The plan caps a request at ten milliseconds of CPU, and a section page renders
  * sixty cards from the database in one go. Serving the finished HTML from the
  * edge for six hours keeps the crawler and the reader off that budget: the
@@ -387,7 +432,10 @@ async function htmlCache(request: Request, url: URL, env: Env, ctx: ExecutionCon
   if (!cacheable) return (handler as any).fetch(request, env, ctx);
 
   const cache = (caches as any).default;
-  const key = new Request(url.toString(), { method: 'GET' });
+  // The reader and the continue-reading list read their query string in the
+  // browser, so every `?pdf=…` variant would otherwise pay for its own render.
+  const cacheKey = CLIENT_SHELL.test(url.pathname) ? `${url.origin}${url.pathname}` : url.toString();
+  const key = new Request(cacheKey, { method: 'GET' });
   const hit = await cache.match(key);
   if (hit) return hit;
 
@@ -400,6 +448,14 @@ async function htmlCache(request: Request, url: URL, env: Env, ctx: ExecutionCon
     // rather than gone.
     console.error('render failed', url.pathname, error instanceof Error ? error.message : String(error));
     return new Response('temporarily unavailable', { status: 503, headers: { 'retry-after': '60' } });
+  }
+  if (response.status === 404 && !response.headers.has('set-cookie')) {
+    // A miss is a rendered page too; keeping it for an hour stops a crawler
+    // walking the same dead links from paying for them again.
+    const miss = new Response(response.body, response);
+    miss.headers.set('cache-control', 'public, max-age=0, s-maxage=3600');
+    ctx.waitUntil(cache.put(key, miss.clone()));
+    return miss;
   }
   if (response.status !== 200 || response.headers.has('set-cookie')) return response;
 
@@ -617,6 +673,15 @@ async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): 
   }
   if (url.pathname === ENRICH_PATH) {
     return enrichBatchHandler(request, env);
+  }
+  if (isJunkPath(url.pathname)) {
+    return staticNotFound();
+  }
+  if (url.pathname.startsWith('/api/') && !KNOWN_API.some((prefix) => url.pathname.startsWith(prefix))) {
+    return new Response(JSON.stringify({ error: 'not found' }), {
+      status: 404,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=3600' }
+    });
   }
   if (url.pathname !== '/__cron/status' && url.pathname !== '/__cron/run') {
     return htmlCache(request, url, env, ctx);

@@ -15,11 +15,13 @@ import {
   type LibraryLang
 } from '@/lib/book-gates';
 
-const MAX_ROWS = 2000;
 // Workers on the free plan allow 10ms of CPU per request, and the gates cost
 // time per row: asking archive.org for 2000 rows made every English request fail
 // with error 1102. Pages stay small and the caller pages through them instead.
-const DEFAULT_ROWS = { ar: 400, en: 200 } as const;
+const DEFAULT_ROWS = { ar: 40, en: 30 } as const;
+// A single request gates every row it is handed, so the ceiling matters more
+// than the default: a caller that asks for 400 rows still blows the budget.
+const MAX_ROWS_PER_REQUEST = 60;
 const EXISTENCE_CHUNK = 200;
 
 // The gates run regexes over every row inside a Worker with 10ms of CPU on the
@@ -51,7 +53,7 @@ export async function POST(request: Request) {
 
     const language: LibraryLang = lang === 'en' ? 'en' : 'ar';
     const page = clampInt(body.page, 1, 200, 1);
-    const pageSize = clampInt(body.rows, 1, MAX_ROWS, DEFAULT_ROWS[language]);
+    const pageSize = clampInt(body.rows, 1, MAX_ROWS_PER_REQUEST, DEFAULT_ROWS[language]);
     // Both clients send the category title as a default, so an incoming query
     // only counts when the admin actually typed something else.
     const typedQuery = typeof query === 'string' && query.trim() && query.trim() !== String(category).trim()

@@ -146,7 +146,7 @@ const config = {
   // Rows per suggest request. The route runs the gates row by row inside a
   // Worker that has 10ms of CPU on the free plan, so pages stay small; 60 rows
   // is what a cold isolate can still finish.
-  suggestRows: int(process.env.SUGGEST_ROWS, 60),
+  suggestRows: int(process.env.SUGGEST_ROWS, 30),
   exhaustAfterEmptyScans: int(process.env.EXHAUST_AFTER_EMPTY_SCANS, 3),
   // How often the dashboard switch is re-read during a sweep.
   enabledCheckIntervalMs: int(process.env.AUTOMATION_CHECK_INTERVAL_MS, 15000),
