@@ -286,6 +286,46 @@ function prerenderKey(pathname: string): string | null {
   return null;
 }
 
+const ALIAS_KEY_PREFIX = `${PRERENDER_KEY_PREFIX}alias/`;
+
+/**
+ * A legacy book URL carries the archive id after `--`. Rendering one costs a
+ * catalogue lookup and, for an id that is not in the catalogue, an archive.org
+ * fetch that then writes a row: a crawler walking the old URLs is enough to
+ * spend the plan's CPU and to fill the table with books nobody asked for. The
+ * alias object answers the redirect with a single read instead.
+ */
+async function legacyBookRedirect(url: URL, env: Env): Promise<Response | null> {
+  const match = url.pathname.match(/^\/(en\/)?book\/(.+)$/);
+  if (!match) return null;
+  const slug = decodeSlug(match[2]);
+  if (!slug || !slug.includes('--')) return null;
+  const id = slug.split('--').pop()?.trim();
+  if (!id) return null;
+
+  const lang = match[1] ? 'en' : 'ar';
+  const object = await env.NEXT_INC_CACHE_R2_BUCKET
+    .get(`${ALIAS_KEY_PREFIX}${lang}/${id}`)
+    .catch(() => null);
+  if (!object) {
+    // A book added by the panel is stored under its own `title--id` slug until
+    // something migrates it, so a stored page still wins over the 404.
+    return (await servePrerendered(url, env)) || staticNotFound();
+  }
+
+  const target = (await object.text()).trim();
+  if (!target) return staticNotFound();
+
+  return new Response(null, {
+    status: 308,
+    headers: {
+      location: `${url.origin}/${lang === 'en' ? 'en/' : ''}book/${encodeURIComponent(target)}`,
+      'cache-control': 'public, max-age=0, s-maxage=86400',
+      'x-huda-source': 'alias'
+    }
+  });
+}
+
 async function servePrerendered(url: URL, env: Env): Promise<Response | null> {
   const key = prerenderKey(url.pathname);
   if (!key) return null;
@@ -683,6 +723,8 @@ async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): 
       headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=3600' }
     });
   }
+  const legacy = await legacyBookRedirect(url, env);
+  if (legacy) return legacy;
   if (url.pathname !== '/__cron/status' && url.pathname !== '/__cron/run') {
     return htmlCache(request, url, env, ctx);
   }

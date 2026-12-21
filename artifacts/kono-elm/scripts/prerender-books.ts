@@ -32,6 +32,8 @@ interface BookRef {
   lang: string;
   slug: string;
   newSlug: string | null;
+  archiveId: string;
+  legacySlug: string | null;
 }
 
 function fail(message: string): never {
@@ -44,17 +46,25 @@ async function catalogue(): Promise<BookRef[]> {
 
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const response = await fetch(
-      `${SUPABASE_URL}/rest/v1/seo_books?select=lang,slug,new_slug&order=id.asc&limit=${PAGE_SIZE}&offset=${offset}`,
+      `${SUPABASE_URL}/rest/v1/seo_books?select=lang,slug,new_slug,archive_id&order=id.asc&limit=${PAGE_SIZE}&offset=${offset}`,
       { headers: { apikey: SUPABASE_KEY, authorization: `Bearer ${SUPABASE_KEY}` } }
     );
     if (!response.ok) fail(`catalogue read failed: ${response.status} ${await response.text()}`);
 
-    const rows = (await response.json()) as { lang: string; slug: string; new_slug: string | null }[];
+    const rows = (await response.json()) as
+      { lang: string; slug: string; new_slug: string | null; archive_id: string | null }[];
     if (rows.length === 0) break;
 
     for (const row of rows) {
       const slug = row.new_slug || row.slug;
-      if (slug) books.push({ lang: row.lang === 'en' ? 'en' : 'ar', slug, newSlug: row.new_slug });
+      if (!slug) continue;
+      books.push({
+        lang: row.lang === 'en' ? 'en' : 'ar',
+        slug,
+        newSlug: row.new_slug,
+        archiveId: row.archive_id || '',
+        legacySlug: row.new_slug && row.slug !== row.new_slug && row.slug.includes('--') ? row.slug : null
+      });
     }
     if (rows.length < PAGE_SIZE) break;
   }
@@ -275,6 +285,14 @@ async function main(): Promise<void> {
     concurrency: CONCURRENCY,
     samples: failureSamples
   };
+  // The Worker answers a legacy `title--id` URL from these, so a crawler that
+  // still holds one costs a read instead of a render.
+  const aliases = books.filter((book) => book.legacySlug && book.archiveId);
+  for (const book of aliases) {
+    await store(`prerender/alias/${book.lang}/${book.archiveId}`, book.slug);
+  }
+  if (aliases.length) console.log(`prerender: ${aliases.length} legacy aliases refreshed`);
+
   await store('prerender/last-run.json', JSON.stringify(summary, null, 2));
   console.log(`prerender: summary ${JSON.stringify(summary)}`);
 
