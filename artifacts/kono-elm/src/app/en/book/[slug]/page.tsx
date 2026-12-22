@@ -191,12 +191,14 @@ export default async function EnglishBookPage({ params }: Props) {
        }
        permanentRedirect(`/en/book/${encodeURIComponent(idealSlug)}`);
     }
-  } else if (decodedSlug.includes('--')) {
-    // Ephemeral on-the-fly generation for books from search results not in DB
-    archiveId = decodedSlug.split('--').pop() || null;
   }
 
-  // 5. DATA FETCHING (for normal display or JIT fallback)
+  // A book that is not in the catalogue has no page. Generating one on the fly
+  // meant an archive.org fetch and a row written for whatever id a crawler
+  // invented, and it ended in a redirect to a slug that 404s anyway.
+  if (!seoBook) notFound();
+
+  // 5. DATA FETCHING
   let archiveBook;
   let storedMeta: StoredBookMeta | null = null;
   if (archiveId) {

@@ -308,9 +308,10 @@ async function legacyBookRedirect(url: URL, env: Env): Promise<Response | null> 
     .get(`${ALIAS_KEY_PREFIX}${lang}/${id}`)
     .catch(() => null);
   if (!object) {
-    // A book added by the panel is stored under its own `title--id` slug until
-    // something migrates it, so a stored page still wins over the 404.
-    return (await servePrerendered(url, env)) || staticNotFound();
+    // A book the panel has just added has no alias yet: it is stored under its
+    // own `title--id` slug, and the page redirects to the canonical one, so a
+    // stored page still wins and anything else falls through to the renderer.
+    return (await servePrerendered(url, env)) || null;
   }
 
   const target = (await object.text()).trim();
