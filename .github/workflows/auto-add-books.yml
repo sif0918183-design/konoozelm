@@ -103,9 +103,11 @@ jobs:
           # The dashboard owns booksPerCategory; a repository variable set to 3
           # silently overrode it, so the sweep kept adding three per section.
           BOOK_COMPLETENESS: strict
-          MIN_BOOK_PAGES: '20'
-          MAX_BOOKS_PER_RUN: '45'
-          SUGGEST_ROWS: ${{ vars.SUGGEST_ROWS || '40' }}
+          # Books per section, the page floor and the per-run cap are read from
+          # the admin dashboard, so the switch the operator sets is the one that
+          # applies. Rows per suggest request stay low: the route gates every
+          # row inside a Worker with 10ms of CPU.
+          SUGGEST_ROWS: ${{ vars.SUGGEST_ROWS || '30' }}
         run: >-
           pnpm exec tsx scripts/auto-add-books.ts --once
           ${{ github.event_name != 'workflow_dispatch' && '--skip-if-ran-today' || '' }}
