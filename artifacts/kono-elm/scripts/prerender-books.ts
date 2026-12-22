@@ -286,8 +286,12 @@ async function main(): Promise<void> {
     samples: failureSamples
   };
   // The Worker answers a legacy `title--id` URL from these, so a crawler that
-  // still holds one costs a read instead of a render.
-  const aliases = books.filter((book) => book.legacySlug && book.archiveId);
+  // still holds one costs a read instead of a render. Only books whose page was
+  // missing at the start of the run need one; rewriting the whole catalogue
+  // every night would cost more requests than the pages themselves.
+  const aliases = books.filter(
+    (book) => book.legacySlug && book.archiveId && !existing.has(storageKey(book))
+  );
   for (const book of aliases) {
     await store(`prerender/alias/${book.lang}/${book.archiveId}`, book.slug);
   }
