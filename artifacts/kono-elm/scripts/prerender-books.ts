@@ -105,6 +105,8 @@ interface Target {
   url: string;
   key: string;
   label: string;
+  /** Listing pages change whenever a book is added, so they are never left to the random refresh. */
+  listing?: boolean;
 }
 
 async function categoryList(): Promise<{ slug: string; lang: string }[]> {
@@ -126,9 +128,9 @@ async function categoryList(): Promise<{ slug: string; lang: string }[]> {
  */
 async function extraTargets(): Promise<Target[]> {
   const targets: Target[] = [
-    { url: '/sitemap.xml', key: 'prerender/sitemap.xml', label: 'sitemap' },
-    { url: '/', key: 'prerender/home.html', label: 'home' },
-    { url: '/en', key: 'prerender/en-home.html', label: 'en home' }
+    { url: '/sitemap.xml', key: 'prerender/sitemap.xml', label: 'sitemap', listing: true },
+    { url: '/', key: 'prerender/home.html', label: 'home', listing: true },
+    { url: '/en', key: 'prerender/en-home.html', label: 'en home', listing: true }
   ];
 
   for (const author of CURATED_AUTHORS) {
@@ -136,7 +138,8 @@ async function extraTargets(): Promise<Target[]> {
     targets.push({
       url: `/author/${slug}`,
       key: `prerender/author/${author.slug}.html`,
-      label: `author ${author.slug}`
+      label: `author ${author.slug}`,
+      listing: true
     });
   }
 
@@ -146,7 +149,8 @@ async function extraTargets(): Promise<Target[]> {
     targets.push({
       url: english ? `/en/${slug}` : `/${slug}`,
       key: `prerender/${english ? 'en-category' : 'category'}/${category.slug}.html`,
-      label: `${english ? 'en ' : ''}category ${category.slug}`
+      label: `${english ? 'en ' : ''}category ${category.slug}`,
+      listing: true
     });
   }
 
@@ -199,8 +203,13 @@ async function main(): Promise<void> {
   ];
   const missing = targets.filter((target) => !existing.has(target.key));
 
+  // A book that was added today is invisible until its section is rendered
+  // again, and the random refresh below covers too few pages to notice. Every
+  // listing page costs one render, so they are re-rendered on each run.
+  missing.push(...targets.filter((target) => target.listing && existing.has(target.key)));
+
   if (REFRESH > 0) {
-    const stale = targets.filter((target) => existing.has(target.key));
+    const stale = targets.filter((target) => existing.has(target.key) && !target.listing);
     for (let i = stale.length - 1; i > 0; i -= 1) {
       const j = Math.floor(Math.random() * (i + 1));
       [stale[i], stale[j]] = [stale[j], stale[i]];
