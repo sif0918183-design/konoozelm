@@ -339,10 +339,26 @@ async function servePrerendered(url: URL, env: Env): Promise<Response | null> {
     headers: {
       'content-type': key.endsWith('.xml') ? 'application/xml; charset=utf-8' : 'text/html; charset=utf-8',
       ...(object.httpMetadata?.contentEncoding ? { 'content-encoding': object.httpMetadata.contentEncoding } : {}),
-      'cache-control': 'public, max-age=0, s-maxage=21600, stale-while-revalidate=86400',
+      // A listing changes as soon as a book is added, and the store only
+      // learns about it at the nightly render, so the edge keeps those copies
+      // for half an hour instead of six hours. Book pages never change.
+      'cache-control': listingKey(key)
+        ? 'public, max-age=0, s-maxage=1800, stale-while-revalidate=3600'
+        : 'public, max-age=0, s-maxage=21600, stale-while-revalidate=86400',
       'x-huda-source': 'r2'
     }
   });
+}
+
+function listingKey(key: string): boolean {
+  return (
+    key.startsWith('prerender/category/') ||
+    key.startsWith('prerender/en-category/') ||
+    key.startsWith('prerender/author/') ||
+    key === 'prerender/home.html' ||
+    key === 'prerender/en-home.html' ||
+    key === 'prerender/sitemap.xml'
+  );
 }
 
 async function prerenderStoreHandler(request: Request, url: URL, env: Env): Promise<Response> {
