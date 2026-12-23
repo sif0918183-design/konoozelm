@@ -132,6 +132,10 @@ ADMIN_PASSWORD=... pnpm --filter kono-elm auto:add -- --once
   If the switch cannot be read at all (old deployment, network) the run refuses
   to start; `SKIP_DASHBOARD_SWITCH=true` is the deliberate override for manual
   runs.
+- The job timeout is 60 minutes and a killed job never reports, which leaves
+  the dashboard's "last run" hours old while books keep arriving. The sweep
+  therefore stops itself at `RUN_BUDGET_MINUTES` (default 45, status `stopped`)
+  and posts an `in progress` report at every section boundary.
 - Daily runner: `.github/workflows/auto-add-books.yml` (03:15 UTC, manual
   `workflow_dispatch` too). It only needs the `ADMIN_PASSWORD` secret; the
   switch, the caps and the settings come from the dashboard.

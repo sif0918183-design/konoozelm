@@ -140,6 +140,9 @@ const config = {
   booksPerSection: int(options.get('books') ?? process.env.BOOKS_PER_CATEGORY, 1),
   booksPerSectionFromEnv: Boolean(options.get('books') ?? process.env.BOOKS_PER_CATEGORY),
   maxBooksPerRun: int(process.env.MAX_BOOKS_PER_RUN, 0),
+  // The GitHub job is killed at 60 minutes, and a killed run never reports, so
+  // the sweep stops itself well before that and says why.
+  runBudgetMinutes: int(process.env.RUN_BUDGET_MINUTES, 45),
   batchSize: int(process.env.BATCH_SIZE, 2),
   useQueue: !process.argv.includes('--no-queue'),
   maxSearchPages: int(process.env.MAX_SEARCH_PAGES, 6),
@@ -178,6 +181,7 @@ let consecutiveDbFailures = 0;
 let dbWriteFailuresThisRun = 0;
 let booksAddedThisRun = 0;
 let stopReason: string | null = null;
+const runStartedAt = Date.now();
 // Dry runs keep their findings in memory so they never pollute today's state.
 let dryRunSections: Record<string, SectionState> = {};
 
@@ -351,14 +355,24 @@ async function stopRequested(): Promise<void> {
   throw new StopRequested(`Stop file found at ${STOP_FILE}; halting.`);
 }
 
-function budgetReached(): boolean {
+function outOfBooks(): boolean {
   return config.maxBooksPerRun > 0 && booksAddedThisRun >= config.maxBooksPerRun;
+}
+
+function outOfTime(): boolean {
+  return config.runBudgetMinutes > 0 && Date.now() - runStartedAt >= config.runBudgetMinutes * 60_000;
+}
+
+function budgetReached(): boolean {
+  return outOfBooks() || outOfTime();
 }
 
 async function ensureCanContinue(): Promise<void> {
   if (stopReason) throw new StopRequested(stopReason);
   if (budgetReached()) {
-    stopReason = `MAX_BOOKS_PER_RUN=${config.maxBooksPerRun} reached`;
+    stopReason = outOfBooks()
+      ? `MAX_BOOKS_PER_RUN=${config.maxBooksPerRun} reached`
+      : `RUN_BUDGET_MINUTES=${config.runBudgetMinutes} reached`;
     throw new StopRequested(stopReason);
   }
   await stopRequested();
@@ -366,7 +380,8 @@ async function ensureCanContinue(): Promise<void> {
 
 async function postRunReport(
   status: 'completed' | 'stopped' | 'failed' | 'disabled',
-  state?: RunState
+  state?: RunState,
+  note?: string
 ): Promise<void> {
   if (config.dryRun || !sessionCookie || !dashboardControls) return;
 
@@ -387,7 +402,7 @@ async function postRunReport(
         failed: sections.reduce((total, section) => total + section.failed, 0),
         sections: sections.filter((section) => section.completedAt).length,
         exhausted,
-        stopReason
+        stopReason: note ?? stopReason
       }
     });
   } catch (error: any) {
@@ -1004,6 +1019,11 @@ async function fillSection(
   sectionState.completedAt = nowIso();
   state.sections[key] = sectionState;
   await saveState(state);
+
+  // A run that is killed at the job timeout never reports, and the dashboard
+  // then shows an hours-old "last run" while books keep arriving. Reporting at
+  // every section boundary keeps that timestamp honest.
+  await postRunReport('stopped', state, 'in progress');
 
   return added;
 }

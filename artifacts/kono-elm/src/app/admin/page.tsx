@@ -342,9 +342,9 @@ export default function AdminDashboard() {
     fetchBookCounts();
   }, [lang, fetchCategories, fetchAuthors, fetchExistingBooks, fetchBookCounts]);
 
-  const loadAutomationSettings = useCallback(async () => {
-    setAutomationLoading(true);
-    setAutomationMessage('');
+  const loadAutomationSettings = useCallback(async (silent = false) => {
+    if (!silent) setAutomationLoading(true);
+    if (!silent) setAutomationMessage('');
     try {
       const res = await fetch('/api/admin/automation', { cache: 'no-store' });
       if (res.ok) {
@@ -356,7 +356,7 @@ export default function AdminDashboard() {
     } catch {
       setAutomationMessage(t.admin_conn_error);
     } finally {
-      setAutomationLoading(false);
+      if (!silent) setAutomationLoading(false);
     }
   }, [t]);
 
@@ -386,7 +386,14 @@ export default function AdminDashboard() {
   useEffect(() => {
     if (adminTab === 'automation') {
       loadAutomationSettings();
-    } else if (adminTab === 'donation_settings') {
+      // The sweep reports at every section boundary, so a poll makes the panel
+      // show the run as it happens instead of whenever the tab was opened.
+      const timer = setInterval(() => {
+        void loadAutomationSettings(true);
+      }, 60_000);
+      return () => clearInterval(timer);
+    }
+    if (adminTab === 'donation_settings') {
       fetchDonationSettings();
     } else if (adminTab === 'donations_log') {
       fetchDonationsList();
