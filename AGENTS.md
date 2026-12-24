@@ -391,6 +391,17 @@ CPU budget applies:
 - `worker.ts` serves that object before any render, so a request costs one R2
   read and the CPU budget stops mattering. Missing objects fall back to the
   normal render path.
+- The listing pages (home, sections, sitemap, authors) are re-rendered on every
+  run, not left to the random refresh slice: a book added today is invisible in
+  its section until that section is rendered again, and the slice covers each
+  page about once every two months.
+- A section past sixty books lives at `?page=N`, and the store keys it as
+  `<slug>-p<N>.html`; without the page in the key every page number answered
+  with page one.
+- The sweep dispatches this job itself once it has added books
+  (`gh workflow run prerender-books.yml` in `auto-add-books.yml`), because
+  GitHub's own schedule for it lands hours late: 02:15 was observed running at
+  08:43.
 
 `PRERENDER_META_BASE` makes `getStoredBookMeta()` read `/book-meta/<id>` over
 HTTP when it runs outside a Worker, so the Actions render produces the same
