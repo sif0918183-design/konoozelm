@@ -1,19 +1,36 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Heart, X } from 'lucide-react';
 import DonationGoal from './DonationGoal';
 import type { DonationSummary } from '@/lib/donation-goal';
 
 const DWELL_MS = 40000;
-const TIME_CAP_HOURS = 72;
-const EVENT_CAP_HOURS = 20;
-const DISMISS_CAP_HOURS = 24 * 14;
-const STORAGE_LAST = 'huda_donate_prompt_last';
-const STORAGE_DISMISS = 'huda_donate_prompt_dismissed';
+const STORAGE_SESSION = 'huda_donate_prompt_session';
 
 const SKIP_PATHS = ['/donate', '/en/donate', '/admin', '/donate/thank-you', '/en/donate/thank-you'];
+
+/** Survives client-side navigation; reset by a reload, which sessionStorage covers. */
+let shownThisLoad = false;
+
+function alreadyAsked(): boolean {
+  if (shownThisLoad) return true;
+  try {
+    return sessionStorage.getItem(STORAGE_SESSION) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function rememberAsked() {
+  shownThisLoad = true;
+  try {
+    sessionStorage.setItem(STORAGE_SESSION, '1');
+  } catch {
+    // storage can be blocked; shownThisLoad still stops repeats in this load
+  }
+}
 
 interface DonationPromptProps {
   lang: 'ar' | 'en';
@@ -23,30 +40,10 @@ interface DonationPromptProps {
   enabled: boolean;
 }
 
-function hoursSince(key: string): number | null {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const then = Number(raw);
-    if (!Number.isFinite(then)) return null;
-    return (Date.now() - then) / 3600000;
-  } catch {
-    return null;
-  }
-}
-
-function mark(key: string) {
-  try {
-    localStorage.setItem(key, String(Date.now()));
-  } catch {
-    // storage can be blocked; showing the card every visit is worse than nothing
-  }
-}
-
 /**
- * A visitor who has read a page for a while, or who just downloaded a book or
- * opened the reader, is the one worth asking. The card stays out of the way of
- * the fixed donate button and remembers a dismissal so it does not nag.
+ * Asks once per visit: after a while on the site, or as soon as the visitor
+ * downloads a book or opens the reader. Closing or donating keeps it quiet for
+ * the rest of that visit, and the next visit asks again.
  */
 export default function DonationPrompt({
   lang,
@@ -58,40 +55,42 @@ export default function DonationPrompt({
   const pathname = usePathname();
   const [visible, setVisible] = useState(false);
   const [reason, setReason] = useState<'time' | 'download' | 'reader'>('time');
+  const asked = useRef(false);
+  const pathnameRef = useRef(pathname);
+  const deadline = useRef<number | null>(null);
 
-  const allowed = useCallback(
-    (minHours: number) => {
-      const dismissed = hoursSince(STORAGE_DISMISS);
-      if (dismissed !== null && dismissed < DISMISS_CAP_HOURS) return false;
-      const last = hoursSince(STORAGE_LAST);
-      if (last !== null && last < minHours) return false;
-      return true;
-    },
-    []
-  );
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
 
   const show = useCallback(
-    (why: 'time' | 'download' | 'reader', minHours: number) => {
-      if (!enabled) return;
-      if (SKIP_PATHS.some((path) => pathname?.startsWith(path))) return;
-      if (!allowed(minHours)) return;
+    (why: 'time' | 'download' | 'reader') => {
+      if (!enabled || asked.current) return;
+      if (SKIP_PATHS.some((path) => pathnameRef.current?.startsWith(path))) return;
+      asked.current = true;
+      rememberAsked();
       setReason(why);
       setVisible(true);
-      mark(STORAGE_LAST);
       onRequestSummary();
     },
-    [allowed, enabled, onRequestSummary, pathname]
+    [enabled, onRequestSummary]
   );
 
   useEffect(() => {
-    if (!enabled) return;
-    if (SKIP_PATHS.some((path) => pathname?.startsWith(path))) return;
+    if (!enabled || asked.current || alreadyAsked()) return;
 
-    const timer = window.setTimeout(() => show('time', TIME_CAP_HOURS), DWELL_MS);
+    // The countdown belongs to the visit, not to the page: walking through the
+    // site must not push the card back another forty seconds.
+    if (deadline.current === null) deadline.current = Date.now() + DWELL_MS;
+    const fire = () => {
+      if (Date.now() < (deadline.current ?? 0)) return;
+      show('time');
+    };
+
+    const timer = window.setTimeout(fire, Math.max(0, (deadline.current ?? 0) - Date.now()));
     const onTrigger = (event: Event) => {
       const detail = (event as CustomEvent<{ reason?: string }>).detail;
-      const why = detail?.reason === 'reader' ? 'reader' : 'download';
-      show(why, EVENT_CAP_HOURS);
+      show(detail?.reason === 'reader' ? 'reader' : 'download');
     };
 
     window.addEventListener('huda:donation-trigger', onTrigger as EventListener);
@@ -143,10 +142,7 @@ export default function DonationPrompt({
             </p>
           </div>
           <button
-            onClick={() => {
-              mark(STORAGE_DISMISS);
-              setVisible(false);
-            }}
+            onClick={() => setVisible(false)}
             className="p-1.5 rounded-full text-primary-200 hover:text-white hover:bg-white/10 transition-colors"
             aria-label={copy.later}
           >
@@ -173,10 +169,7 @@ export default function DonationPrompt({
               {copy.cta}
             </button>
             <button
-              onClick={() => {
-                mark(STORAGE_DISMISS);
-                setVisible(false);
-              }}
+              onClick={() => setVisible(false)}
               className="px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-primary-100 text-xs font-bold transition-colors"
             >
               {copy.later}
