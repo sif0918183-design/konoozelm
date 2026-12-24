@@ -20,6 +20,19 @@ on:
         description: Already-stored pages to render again (a layout change only reaches them this way; 9000 refreshes the whole catalogue)
         type: string
         default: '150'
+  # A code change ships new chunk names, and every stored page still points at
+  # the old ones: the visitor gets yesterday's JavaScript on yesterday's HTML.
+  # Pushing code therefore re-renders the whole catalogue.
+  push:
+    branches: [main]
+    paths:
+      - 'artifacts/kono-elm/src/**'
+      - 'artifacts/kono-elm/worker.ts'
+      - 'artifacts/kono-elm/next.config.*'
+      - 'artifacts/kono-elm/tailwind.config.*'
+      - 'artifacts/kono-elm/package.json'
+      - 'artifacts/kono-elm/scripts/prerender-books.ts'
+      - '.github/workflows/prerender-books.yml'
 
 permissions:
   contents: read
@@ -107,8 +120,10 @@ jobs:
           PRERENDER_LIMIT: ${{ inputs.limit || '9000' }}
           PRERENDER_CONCURRENCY: '6'
           # A slice of stored pages is rendered again each run, so a layout
-          # change reaches the catalogue without a full rebuild.
-          PRERENDER_REFRESH: ${{ inputs.refresh || '150' }}
+          # change reaches the catalogue without a full rebuild. A code push
+          # means every page points at chunks the browser no longer runs, so
+          # that run takes the whole catalogue.
+          PRERENDER_REFRESH: ${{ inputs.refresh || (github.event_name == 'push' && '9500') || '150' }}
         run: |
           pnpm exec next start -p 3000 > /tmp/next.log 2>&1 &
           for i in $(seq 1 60); do
