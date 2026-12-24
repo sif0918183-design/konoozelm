@@ -25,6 +25,8 @@ on:
 
 permissions:
   contents: read
+  # The prerender run below is dispatched with this token.
+  actions: write
 
 concurrency:
   group: auto-add-books
@@ -112,6 +114,24 @@ jobs:
           pnpm exec tsx scripts/auto-add-books.ts --once
           ${{ github.event_name != 'workflow_dispatch' && '--skip-if-ran-today' || '' }}
           ${{ inputs.dry_run && '--dry-run' || '' }}
+      - name: Refresh the pages the new books belong to
+        if: always() && steps.gate.outputs.run == 'true' && github.event.inputs.dry_run != 'true'
+        working-directory: artifacts/kono-elm
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # The store only learns about a new book when a render writes the page,
+        # and GitHub's own cron for that job is hours late, so the sweep asks
+        # for it. The run is cheap: it renders the missing book pages and the
+        # listings, which is a few hundred pages.
+        run: |
+          ADDED=$(node -e "try{const s=require('./.automation/state.json');console.log(Number(s.booksAdded||0))}catch(e){console.log(0)}")
+          echo "books added this run: $ADDED"
+          if [ "${ADDED:-0}" -le 0 ]; then
+            echo "nothing was added; leaving the store alone"
+            exit 0
+          fi
+          gh workflow run prerender-books.yml --repo "$GITHUB_REPOSITORY" --ref main -f limit=9000 -f refresh=50
+
       - name: Copy archive.org metadata into the edge store
         if: always() && steps.gate.outputs.run == 'true'
         working-directory: artifacts/kono-elm

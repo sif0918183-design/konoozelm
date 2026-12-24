@@ -250,7 +250,7 @@ function decodeSlug(value: string): string | null {
  * outside the Worker and parks the finished response here, so a request is one
  * object read instead of a render.
  */
-function prerenderKey(pathname: string): string | null {
+function prerenderKey(pathname: string, page = 1): string | null {
   if (pathname === '/sitemap.xml') return `${PRERENDER_KEY_PREFIX}sitemap.xml`;
   if (pathname === '/') return `${PRERENDER_KEY_PREFIX}home.html`;
   if (pathname === '/en' || pathname === '/en/') return `${PRERENDER_KEY_PREFIX}en-home.html`;
@@ -267,11 +267,15 @@ function prerenderKey(pathname: string): string | null {
     return slug ? `${PRERENDER_KEY_PREFIX}${author[1] ? 'en-author' : 'author'}/${slug}.html` : null;
   }
 
+  // A section past its first sixty books is a separate page, so the query is
+  // part of the key; without it every page number answered with page one.
+  const pageSuffix = page > 1 ? `-p${page}` : '';
+
   const english = pathname.match(/^\/en\/([^/]+)\/?$/);
   if (english) {
     const slug = decodeSlug(english[1]);
     return slug && !PRERENDER_ROOT_STATIC.has(slug)
-      ? `${PRERENDER_KEY_PREFIX}en-category/${slug}.html`
+      ? `${PRERENDER_KEY_PREFIX}en-category/${slug}${pageSuffix}.html`
       : null;
   }
 
@@ -279,7 +283,7 @@ function prerenderKey(pathname: string): string | null {
   if (root) {
     const slug = decodeSlug(root[1]);
     return slug && !PRERENDER_ROOT_STATIC.has(slug)
-      ? `${PRERENDER_KEY_PREFIX}category/${slug}.html`
+      ? `${PRERENDER_KEY_PREFIX}category/${slug}${pageSuffix}.html`
       : null;
   }
 
@@ -328,7 +332,9 @@ async function legacyBookRedirect(url: URL, env: Env): Promise<Response | null> 
 }
 
 async function servePrerendered(url: URL, env: Env): Promise<Response | null> {
-  const key = prerenderKey(url.pathname);
+  const requested = Number(url.searchParams.get('page') || '1');
+  const page = Number.isFinite(requested) && requested > 1 ? Math.floor(requested) : 1;
+  const key = prerenderKey(url.pathname, page);
   if (!key) return null;
 
   const object = await env.NEXT_INC_CACHE_R2_BUCKET.get(key).catch(() => null);
@@ -413,6 +419,17 @@ async function prerenderStoreHandler(request: Request, url: URL, env: Env): Prom
         ...(encoding ? { contentEncoding: encoding } : {})
       }
     });
+    return new Response('ok');
+  }
+
+  if (request.method === 'DELETE') {
+    const key = url.searchParams.get('key');
+    if (!key || !key.startsWith(PRERENDER_KEY_PREFIX) || key.includes('..')) {
+      return new Response('bad key', { status: 400 });
+    }
+    // Dropping an object makes the next request render the page again, which is
+    // how a listing is brought up to date between prerender runs.
+    await env.NEXT_INC_CACHE_R2_BUCKET.delete(key);
     return new Response('ok');
   }
 

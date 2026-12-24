@@ -181,7 +181,7 @@ export default async function EnglishCategoryPage({ params, searchParams }: Prop
           <nav className="mt-10 flex items-center justify-center gap-3" aria-label="pagination">
             {page > 1 ? (
               <Link
-                href={page === 2 ? `/${params.categorySlug}` : `/${params.categorySlug}?page=${page - 1}`}
+                href={page === 2 ? `/en/${params.categorySlug}` : `/en/${params.categorySlug}?page=${page - 1}`}
                 rel="prev"
                 className="rounded-full border border-primary-900/10 bg-white px-4 py-2 text-sm font-bold text-primary-900 transition hover:border-primary-900/25"
               >
@@ -193,7 +193,7 @@ export default async function EnglishCategoryPage({ params, searchParams }: Prop
             <span className="text-sm font-bold text-primary-800">{page} of {totalPages}</span>
             {page < totalPages ? (
               <Link
-                href={`/${params.categorySlug}?page=${page + 1}`}
+                href={`/en/${params.categorySlug}?page=${page + 1}`}
                 rel="next"
                 className="rounded-full border border-primary-900/10 bg-white px-4 py-2 text-sm font-bold text-primary-900 transition hover:border-primary-900/25"
               >

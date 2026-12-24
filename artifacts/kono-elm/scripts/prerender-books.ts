@@ -26,6 +26,8 @@ const CONCURRENCY = Math.max(1, Number(process.env.PRERENDER_CONCURRENCY || 6));
 // reaches them when they are rendered again. A positive value re-renders that
 // many already-stored targets, spread over the catalogue.
 const REFRESH = Math.max(0, Number(process.env.PRERENDER_REFRESH || 0));
+/** Mirrors PAGE_SIZE in the section pages: sixty books per page. */
+const SECTION_PAGE_SIZE = 60;
 const PAGE_SIZE = 1000;
 
 interface BookRef {
@@ -33,6 +35,7 @@ interface BookRef {
   slug: string;
   newSlug: string | null;
   archiveId: string;
+  categorySlug: string;
   legacySlug: string | null;
 }
 
@@ -46,13 +49,13 @@ async function catalogue(): Promise<BookRef[]> {
 
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const response = await fetch(
-      `${SUPABASE_URL}/rest/v1/seo_books?select=lang,slug,new_slug,archive_id&order=id.asc&limit=${PAGE_SIZE}&offset=${offset}`,
+      `${SUPABASE_URL}/rest/v1/seo_books?select=lang,slug,new_slug,archive_id,category_slug&order=id.asc&limit=${PAGE_SIZE}&offset=${offset}`,
       { headers: { apikey: SUPABASE_KEY, authorization: `Bearer ${SUPABASE_KEY}` } }
     );
     if (!response.ok) fail(`catalogue read failed: ${response.status} ${await response.text()}`);
 
     const rows = (await response.json()) as
-      { lang: string; slug: string; new_slug: string | null; archive_id: string | null }[];
+      { lang: string; slug: string; new_slug: string | null; archive_id: string | null; category_slug: string | null }[];
     if (rows.length === 0) break;
 
     for (const row of rows) {
@@ -63,6 +66,7 @@ async function catalogue(): Promise<BookRef[]> {
         slug,
         newSlug: row.new_slug,
         archiveId: row.archive_id || '',
+        categorySlug: row.category_slug || '',
         legacySlug: row.new_slug && row.slug !== row.new_slug && row.slug.includes('--') ? row.slug : null
       });
     }
@@ -126,7 +130,7 @@ async function categoryList(): Promise<{ slug: string; lang: string }[]> {
  * author pages and the category pages render on request too, and a crawler that
  * meets 1102 there stops walking the site.
  */
-async function extraTargets(): Promise<Target[]> {
+async function extraTargets(books: BookRef[]): Promise<Target[]> {
   const targets: Target[] = [
     { url: '/sitemap.xml', key: 'prerender/sitemap.xml', label: 'sitemap', listing: true },
     { url: '/', key: 'prerender/home.html', label: 'home', listing: true },
@@ -143,6 +147,13 @@ async function extraTargets(): Promise<Target[]> {
     });
   }
 
+  const counts = new Map<string, number>();
+  for (const book of books) {
+    if (!book.categorySlug) continue;
+    const key = `${book.lang}:${book.categorySlug}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+
   for (const category of await categoryList()) {
     const slug = encodeURIComponent(category.slug);
     const english = category.lang === 'en';
@@ -152,6 +163,18 @@ async function extraTargets(): Promise<Target[]> {
       label: `${english ? 'en ' : ''}category ${category.slug}`,
       listing: true
     });
+
+    // The section page shows sixty books; the rest live behind ?page=N, which
+    // the Worker keys separately so a page number never answers with page one.
+    const pages = Math.ceil((counts.get(`${category.lang}:${category.slug}`) ?? 0) / SECTION_PAGE_SIZE);
+    for (let page = 2; page <= pages; page += 1) {
+      targets.push({
+        url: english ? `/en/${slug}?page=${page}` : `/${slug}?page=${page}`,
+        key: `prerender/${english ? 'en-category' : 'category'}/${category.slug}-p${page}.html`,
+        label: `${english ? 'en ' : ''}category ${category.slug} page ${page}`,
+        listing: true
+      });
+    }
   }
 
   return targets;
@@ -199,7 +222,7 @@ async function main(): Promise<void> {
   const existing = await storedKeys();
   const targets: Target[] = [
     ...books.map((book) => ({ url: pagePath(book), key: storageKey(book), label: book.slug })),
-    ...(await extraTargets())
+    ...(await extraTargets(books))
   ];
   const missing = targets.filter((target) => !existing.has(target.key));
 
