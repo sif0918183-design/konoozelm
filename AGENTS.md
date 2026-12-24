@@ -398,6 +398,12 @@ CPU budget applies:
 - A section past sixty books lives at `?page=N`, and the store keys it as
   `<slug>-p<N>.html`; without the page in the key every page number answered
   with page one.
+- A deploy ships new chunk names, and every stored page still names the old
+  ones, so the browser keeps running the previous JavaScript on fresh HTML.
+  The job therefore runs on a push that touches `artifacts/kono-elm/src`,
+  `worker.ts` or the Next config, with `refresh=9500` — a full re-render. Without
+  it a client-side fix is deployed and invisible: the donation card stayed
+  once-per-two-weeks for hours after its change went out.
 - The sweep dispatches this job itself once it has added books
   (`gh workflow run prerender-books.yml` in `auto-add-books.yml`), because
   GitHub's own schedule for it lands hours late: 02:15 was observed running at
