@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import ArabicHomePage from '@/components/home/ArabicHomePage';
+import JsonLd from '@/components/JsonLd';
 import { getSiteUrl } from '@/lib/utils';
 import { getCategories, getFeaturedBooks } from '@/lib/seo-data';
 
@@ -24,10 +25,30 @@ export const metadata: Metadata = {
   },
 };
 
+const siteSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'WebSite',
+  name: 'مكتبة الهدى',
+  alternateName: 'Huda Library',
+  url: siteUrl,
+  inLanguage: ['ar', 'en'],
+  publisher: {
+    '@type': 'Organization',
+    name: 'مكتبة الهدى',
+    url: siteUrl,
+    logo: `${siteUrl}/logo-mark.webp`
+  }
+};
+
 export default async function Home() {
   const [categories, featuredBooks] = await Promise.all([
     getCategories('ar'),
     getFeaturedBooks(12, 'ar')
   ]);
-  return <ArabicHomePage initialCategories={categories} initialFeaturedBooks={featuredBooks} />;
+  return (
+    <>
+      <JsonLd data={siteSchema} />
+      <ArabicHomePage initialCategories={categories} initialFeaturedBooks={featuredBooks} />
+    </>
+  );
 }

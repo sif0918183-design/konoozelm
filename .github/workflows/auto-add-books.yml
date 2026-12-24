@@ -35,8 +35,10 @@ concurrency:
 jobs:
   sweep:
     runs-on: ubuntu-latest
-    # A stuck run used to be able to hold the runner for nearly six hours.
-    timeout-minutes: 60
+    # The sweep stops itself after 45 minutes, then the metadata copy, the
+    # enrichment and the render add about fifteen more; sixty cut the job off
+    # mid-cleanup and reported a successful run as cancelled.
+    timeout-minutes: 75
     steps:
       - name: Is a sweep due?
         id: gate

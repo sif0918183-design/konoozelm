@@ -14,6 +14,7 @@ import { getSiteUrl } from '@/lib/utils';
 import { getShortSlug } from '@/lib/slug-utils';
 import Footer from '@/components/Footer';
 import AdverticaAd from '@/components/AdverticaAd';
+import JsonLd from '@/components/JsonLd';
 
 // `searchParams` cannot be read from a prerendered route, so the section
 // pages render per request; the R2 cache still holds the generated HTML.
@@ -81,9 +82,42 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   ).catch(() => ({ books: [], total: 0 }));
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const headerCategories = await getCategories(lang).catch(() => []);
+  const siteUrl = getSiteUrl();
+  const sectionUrl = `${siteUrl}/${params.categorySlug}`;
 
   return (
     <div className="min-h-screen bg-transparent font-tajawal" dir="rtl">
+      <JsonLd
+        data={[
+          {
+            '@context': 'https://schema.org',
+            '@type': 'CollectionPage',
+            name: category.title,
+            description: category.description?.slice(0, 300),
+            url: page > 1 ? `${sectionUrl}?page=${page}` : sectionUrl,
+            inLanguage: 'ar',
+            isPartOf: { '@type': 'WebSite', name: 'مكتبة الهدى', url: siteUrl },
+            mainEntity: {
+              '@type': 'ItemList',
+              numberOfItems: total,
+              itemListElement: books.map((book, index) => ({
+                '@type': 'ListItem',
+                position: (page - 1) * PAGE_SIZE + index + 1,
+                name: book.title,
+                url: `${siteUrl}/book/${book.new_slug || getShortSlug(book.title, book.archiveId, lang)}`
+              }))
+            }
+          },
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: t.home, item: siteUrl },
+              { '@type': 'ListItem', position: 2, name: category.title, item: sectionUrl }
+            ]
+          }
+        ]}
+      />
       <SearchStateCleaner />
       <SiteHeader lang="ar" categories={headerCategories} />
 
