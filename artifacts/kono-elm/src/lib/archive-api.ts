@@ -286,22 +286,61 @@ export async function getStoredBookMeta(identifier: string): Promise<StoredBookM
   return fetchStoredBookMeta(identifier);
 }
 
+type MetaPromise = Promise<StoredBookMeta | null>;
+
 /**
- * Reads the same object through the Worker's public endpoint. The prerender job
- * runs Next in Node, where the binding exists but is empty, so without this the
- * stored copy is skipped and the excerpt and the details card never reach the
- * HTML that gets stored.
+ * The cap is a memory guard, not a tuning knob: a page holds one entry for a few
+ * seconds, so a run never comes near it. Over the cap a read still happens, it
+ * is just not shared - evicting to make room would drop a promise another render
+ * is waiting on.
  */
-async function fetchStoredBookMeta(identifier: string): Promise<StoredBookMeta | null> {
-  const base = process.env.PRERENDER_META_BASE;
-  if (!base) return null;
+const PENDING_MAX = 200;
+
+const shared = globalThis as typeof globalThis & { __hudaMetaPending?: Map<string, MetaPromise> };
+
+/** Never rejects: every failure path resolves to null. */
+async function readStoredBookMeta(origin: string, identifier: string): Promise<StoredBookMeta | null> {
   try {
-    const response = await safeFetch(`${base.replace(/\/$/, '')}/book-meta/${encodeURIComponent(identifier)}`);
+    const response = await safeFetch(`${origin}/book-meta/${encodeURIComponent(identifier)}`);
     if (!response || !response.ok) return null;
     return (await response.json()) as StoredBookMeta;
   } catch {
     return null;
   }
+}
+
+/**
+ * Reads the same object through the Worker's public endpoint. The prerender job
+ * runs Next in Node, where the binding exists but is empty, so without this the
+ * stored copy is skipped and the excerpt and the details card never reach the
+ * HTML that gets stored.
+ *
+ * Next renders a page twice for the request that generates its stored copy, and
+ * both renders reach this function at the same moment. `React.cache` cannot
+ * share the result - each render gets its own cache store - so the in-flight
+ * promise is kept on `globalThis`, keyed by source and identifier.
+ */
+function fetchStoredBookMeta(identifier: string): MetaPromise {
+  const base = process.env.PRERENDER_META_BASE;
+  if (!base) return Promise.resolve(null);
+  const origin = base.replace(/\/$/, '');
+  const key = `${origin}\u0000${identifier}`;
+
+  if (!shared.__hudaMetaPending) shared.__hudaMetaPending = new Map();
+  const pending = shared.__hudaMetaPending;
+
+  const running = pending.get(key);
+  if (running) return running;
+
+  const request = readStoredBookMeta(origin, identifier);
+  if (pending.size < PENDING_MAX) pending.set(key, request);
+  const release = () => {
+    setTimeout(() => {
+      if (pending.get(key) === request) pending.delete(key);
+    }, 5000);
+  };
+  request.then(release, release);
+  return request;
 }
 
 export function bookFromStoredMeta(meta: StoredBookMeta): Book {
