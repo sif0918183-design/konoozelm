@@ -14,6 +14,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { CURATED_AUTHORS } from '../src/data/curated-authors';
 
@@ -65,7 +66,8 @@ const GAPFILL_CHECK_EVERY = 25;
 const GAPFILL_BACKUP_DIR =
   process.env.PRERENDER_GAPFILL_BACKUP_DIR === 'off'
     ? ''
-    : process.env.PRERENDER_GAPFILL_BACKUP_DIR || `.gapfill-backup/${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    : process.env.PRERENDER_GAPFILL_BACKUP_DIR ||
+      join(tmpdir(), 'gapfill-backup', new Date().toISOString().replace(/[:.]/g, '-'));
 const GAPFILL_RESTORE_DIR = process.env.PRERENDER_GAPFILL_RESTORE_DIR || '';
 
 /** Mirrors PAGE_SIZE in the section pages: sixty books per page. */
