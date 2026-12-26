@@ -12,6 +12,25 @@ on:
     - cron: '15 2 * * *'
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'daily renders pages missing from the store; gapfill re-renders stored pages whose metadata has an excerpt they do not show (manual only, never on push or schedule)'
+        type: choice
+        options:
+          - daily
+          - gapfill
+        default: daily
+      gapfill_limit:
+        description: 'gapfill: targeted pages in the batch (pages actually rewritten, not pages scanned)'
+        type: string
+        default: '20'
+      gapfill_after:
+        description: 'gapfill: resume after this storage key (leave empty for the first batch)'
+        type: string
+        default: ''
+      gapfill_apply:
+        description: 'gapfill: false only plans, backs up and verifies the artifact; true writes the batch'
+        type: boolean
+        default: false
       limit:
         description: Maximum pages to render in this run (the cap only limits missing pages, so a high value is safe)
         type: string
@@ -107,14 +126,15 @@ jobs:
         run: pnpm run build
 
       # Chunks are content-addressed, so this only adds names R2 does not have
-      # yet and keeps pages from older builds interactive.
+      # yet and keeps pages from older builds interactive. It writes to R2, so
+      # it must never run for a gap-fill batch.
       - name: Archive static chunks
-        if: steps.check.outputs.skip != 'true'
+        if: steps.check.outputs.skip != 'true' && inputs.mode != 'gapfill'
         working-directory: artifacts/kono-elm
         run: pnpm exec tsx scripts/archive-assets.ts
 
       - name: Serve and render
-        if: steps.check.outputs.skip != 'true'
+        if: steps.check.outputs.skip != 'true' && inputs.mode != 'gapfill'
         working-directory: artifacts/kono-elm
         env:
           PRERENDER_LIMIT: ${{ inputs.limit || '9000' }}
@@ -132,6 +152,70 @@ jobs:
           done
           echo "local server: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)"
           pnpm exec tsx scripts/prerender-books.ts
+
+      # Gap-fill is manual only: the guard below cannot become true for a push or
+      # a scheduled run, and the two daily steps above are skipped in this mode.
+      # The batch is planned, copied out, downloaded again and verified before
+      # anything is written; the apply step is opt-in with gapfill_apply.
+      - name: Gap-fill plan (reads only)
+        if: steps.check.outputs.skip != 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'gapfill'
+        working-directory: artifacts/kono-elm
+        env:
+          PRERENDER_GAPFILL: '1'
+          PRERENDER_GAPFILL_MODE: plan
+          PRERENDER_GAPFILL_LIMIT: ${{ inputs.gapfill_limit || '20' }}
+          PRERENDER_GAPFILL_AFTER: ${{ inputs.gapfill_after }}
+          PRERENDER_GAPFILL_PLAN_DIR: ${{ runner.temp }}/gapfill-batch
+        run: |
+          pnpm exec next start -p 3000 > /tmp/next.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf -o /dev/null http://127.0.0.1:3000/; then break; fi
+            sleep 2
+          done
+          pnpm exec tsx scripts/prerender-books.ts --gap-fill --plan
+          echo "backup files: $(find "$PRERENDER_GAPFILL_PLAN_DIR" -type f | wc -l)"
+
+      - name: Upload the backups
+        if: steps.check.outputs.skip != 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'gapfill'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapfill-batch-${{ github.run_id }}
+          path: ${{ runner.temp }}/gapfill-batch
+          if-no-files-found: error
+          retention-days: 30
+
+      # The batch may only be written once the copies have left this machine.
+      - name: Download the backups again
+        if: steps.check.outputs.skip != 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'gapfill'
+        uses: actions/download-artifact@v4
+        with:
+          name: gapfill-batch-${{ github.run_id }}
+          path: ${{ runner.temp }}/gapfill-verify
+
+      - name: Verify the downloaded backups
+        if: steps.check.outputs.skip != 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'gapfill'
+        working-directory: artifacts/kono-elm
+        env:
+          PRERENDER_GAPFILL_PLAN_DIR: ${{ runner.temp }}/gapfill-verify
+        run: pnpm exec tsx scripts/prerender-books.ts --verify-plan
+
+      - name: Apply the gap-fill batch
+        if: steps.check.outputs.skip != 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'gapfill' && inputs.gapfill_apply
+        working-directory: artifacts/kono-elm
+        env:
+          PRERENDER_GAPFILL: '1'
+          PRERENDER_GAPFILL_MODE: apply
+          PRERENDER_GAPFILL_LIMIT: ${{ inputs.gapfill_limit || '20' }}
+          PRERENDER_GAPFILL_PLAN_DIR: ${{ runner.temp }}/gapfill-batch
+        run: |
+          if ! curl -sf -o /dev/null http://127.0.0.1:3000/; then
+            pnpm exec next start -p 3000 > /tmp/next.log 2>&1 &
+            for i in $(seq 1 60); do
+              if curl -sf -o /dev/null http://127.0.0.1:3000/; then break; fi
+              sleep 2
+            done
+          fi
+          pnpm exec tsx scripts/prerender-books.ts --gap-fill --apply
 
       - name: Server log tail
         if: always()
