@@ -26,6 +26,20 @@ const CONCURRENCY = Math.max(1, Number(process.env.PRERENDER_CONCURRENCY || 6));
 // reaches them when they are rendered again. A positive value re-renders that
 // many already-stored targets, spread over the catalogue.
 const REFRESH = Math.max(0, Number(process.env.PRERENDER_REFRESH || 0));
+/**
+ * The stored page is only as good as the metadata behind it, and a run that
+ * cannot read `/book-meta` would overwrite good pages with excerpt-less ones
+ * while reporting success. One book that carries an excerpt proves the whole
+ * path before anything is stored, and the probe repeats during the run.
+ */
+const CANARY_IDS = [
+  '20240601_20240601_0057',
+  'salafiyah-mn-ftawa-alaqydh-b23',
+  'TajweedRulesByMahaRashed',
+  'ERIC_EJ1137186'
+];
+const META_CHECK_EVERY = Math.max(0, Number(process.env.PRERENDER_META_CHECK_EVERY || 250));
+const META_FAILURE_LIMIT = Math.max(1, Number(process.env.PRERENDER_META_FAILURE_LIMIT || 2));
 /** Mirrors PAGE_SIZE in the section pages: sixty books per page. */
 const SECTION_PAGE_SIZE = 60;
 const PAGE_SIZE = 1000;
@@ -42,6 +56,127 @@ interface BookRef {
 function fail(message: string): never {
   console.error(`prerender: ${message}`);
   process.exit(1);
+}
+
+interface StoredMeta {
+  identifier?: string;
+  title?: string;
+  excerpt?: string | null;
+  [key: string]: unknown;
+}
+
+/**
+ * Set once and read by every runner. A page already rendered is dropped rather
+ * than stored, so an aborted run stops writing instead of finishing the batch it
+ * had in flight.
+ */
+const state = { aborted: false, reason: '' };
+
+function abort(reason: string): void {
+  if (state.aborted) return;
+  state.aborted = true;
+  state.reason = reason;
+  console.error(`prerender: aborting - ${reason}`);
+}
+
+/** 404 means the book was never enriched; anything else must be a working source. */
+async function readMeta(archiveId: string): Promise<StoredMeta | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(
+      `${SITE}/book-meta/${encodeURIComponent(archiveId)}?probe=${Date.now()}`,
+      { headers: { accept: 'application/json' }, signal: controller.signal, cache: 'no-store' }
+    );
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`source answered ${response.status}`);
+
+    let payload: StoredMeta;
+    try {
+      payload = (await response.json()) as StoredMeta;
+    } catch {
+      throw new Error('source answered with invalid JSON');
+    }
+    if (!payload || typeof payload.title !== 'string' || !payload.title) {
+      throw new Error('payload has no title');
+    }
+    return payload;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * A book without an excerpt is normal, so the canary must be one that has it:
+ * its absence from the rendered HTML is then a real failure.
+ */
+async function metaCanary(books: BookRef[]): Promise<{ archiveId: string; excerpt: string }> {
+  const override = process.env.PRERENDER_META_CANARY_ID;
+  const candidates = override ? [override, ...CANARY_IDS] : CANARY_IDS;
+  const inCatalogue = new Set(books.map((book) => book.archiveId).filter(Boolean));
+  let lastMiss = 'no candidate is in the catalogue';
+
+  for (const archiveId of candidates) {
+    if (!inCatalogue.has(archiveId)) continue;
+    const meta = await readMeta(archiveId).catch((error) => {
+      fail(`book-meta preflight failed for ${archiveId}: ${error instanceof Error ? error.message : String(error)}`);
+    });
+    if (!meta) {
+      lastMiss = `${archiveId} has no stored metadata`;
+      continue;
+    }
+    if (typeof meta.excerpt === 'string' && meta.excerpt.trim()) {
+      return { archiveId, excerpt: meta.excerpt };
+    }
+    lastMiss = `${archiveId} carries no excerpt`;
+  }
+
+  fail(`no canary book with an excerpt could be verified (${lastMiss})`);
+}
+
+/** The same check the runner repeats; a cached answer would defeat it. */
+async function probeMeta(canary: { archiveId: string; excerpt: string }): Promise<void> {
+  const meta = await readMeta(canary.archiveId);
+  if (!meta) throw new Error(`canary ${canary.archiveId} disappeared from the source`);
+  if (typeof meta.excerpt !== 'string' || !meta.excerpt.trim()) {
+    throw new Error(`canary ${canary.archiveId} lost its excerpt`);
+  }
+}
+
+function normalize(value: string): string {
+  return value
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Renders one known book and requires its passage in the HTML. This is the only
+ * check that proves the render reads the stored object rather than merely that
+ * the endpoint answers.
+ */
+async function verifyCanary(
+  canary: { archiveId: string; excerpt: string },
+  books: BookRef[]
+): Promise<void> {
+  const book = books.find((entry) => entry.archiveId === canary.archiveId);
+  if (!book) fail(`canary ${canary.archiveId} is not in the catalogue`);
+
+  const path = pagePath(book);
+  const response = await fetch(ORIGIN + path, { headers: { accept: 'text/html' } });
+  if (!response.ok) fail(`canary page ${path} answered ${response.status}`);
+
+  const html = await response.text();
+  if (!html.includes('</html>')) fail(`canary page ${path} came back incomplete`);
+  if (!normalize(html).includes(normalize(canary.excerpt).slice(0, 60))) {
+    fail(`canary page ${path} has no excerpt: the render is not reading /book-meta`);
+  }
+  console.log(`prerender: canary ok (${canary.archiveId}, ${canary.excerpt.length} chars)`);
 }
 
 async function catalogue(): Promise<BookRef[]> {
@@ -219,6 +354,11 @@ async function main(): Promise<void> {
   await preflight();
 
   const books = await catalogue();
+  // The canary proves the metadata path before the first write: the source
+  // answers, and the page built from it actually carries the passage.
+  const canary = await metaCanary(books);
+  await verifyCanary(canary, books);
+
   const existing = await storedKeys();
   const targets: Target[] = [
     ...books.map((book) => ({ url: pagePath(book), key: storageKey(book), label: book.slug })),
@@ -247,6 +387,8 @@ async function main(): Promise<void> {
   let rendered = 0;
   let failed = 0;
   let storeFailures = 0;
+  let sinceCheck = 0;
+  let metaFailures = 0;
   const failureSamples: string[] = [];
   const note = (message: string) => {
     if (failureSamples.length < 10) failureSamples.push(message);
@@ -260,7 +402,7 @@ async function main(): Promise<void> {
   // metadata, not on the CPU, so a handful of pages in flight costs little and
   // turns a seven-hour pass into one.
   const runners = Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
-    while (next < queue.length) {
+    while (!state.aborted && next < queue.length) {
       const target = queue[next++];
       try {
         const response = await fetch(ORIGIN + target.url, { headers: { accept: 'text/html' } });
@@ -280,6 +422,13 @@ async function main(): Promise<void> {
           continue;
         }
 
+        // Read again right before the write: a runner that was already fetching
+        // when the source failed must drop its page instead of storing it.
+        if (state.aborted) {
+          note(`dropped ${target.label}`);
+          continue;
+        }
+
         if (!(await store(target.key, html))) {
           storeFailures += 1;
           continue;
@@ -289,6 +438,22 @@ async function main(): Promise<void> {
         if (rendered % 50 === 0) {
           const minutes = (Date.now() - started) / 60_000;
           console.log(`  rendered ${rendered} (${(rendered / Math.max(minutes, 0.1)).toFixed(0)}/min)`);
+        }
+
+        sinceCheck += 1;
+        if (META_CHECK_EVERY > 0 && sinceCheck >= META_CHECK_EVERY) {
+          sinceCheck = 0;
+          try {
+            await probeMeta(canary);
+            metaFailures = 0;
+          } catch (error) {
+            metaFailures += 1;
+            const message = error instanceof Error ? error.message : String(error);
+            console.warn(`  meta probe failed ${metaFailures}/${META_FAILURE_LIMIT}: ${message}`);
+            if (metaFailures >= META_FAILURE_LIMIT) {
+              abort(`book-meta source stopped responding: ${message}`);
+            }
+          }
         }
       } catch (error) {
         failed += 1;
@@ -300,11 +465,34 @@ async function main(): Promise<void> {
 
   await Promise.all(runners);
 
+  if (state.aborted) {
+    // Only the run record is written. Pages already stored stay, nothing new is
+    // written, and the dashboard must not read this as a successful run.
+    const aborted = {
+      status: 'aborted',
+      reason: state.reason,
+      finishedAt: new Date().toISOString(),
+      catalogue: books.length,
+      targets: targets.length,
+      storedBefore: existing.size,
+      missing: missing.length,
+      rendered,
+      renderFailures: failed,
+      storeFailures,
+      minutes: Math.round((Date.now() - started) / 600),
+      concurrency: CONCURRENCY,
+      samples: failureSamples
+    };
+    await store('prerender/last-run.json', JSON.stringify(aborted, null, 2));
+    fail(`run aborted: ${state.reason} (${rendered} pages stored before the abort)`);
+  }
+
   console.log(
     `prerender: done, ${rendered} stored, ${failed} render failures, ${storeFailures} store failures, ` +
       `${Math.max(0, missing.length - rendered - storeFailures)} left for later`
   );
   const summary = {
+    status: 'completed',
     finishedAt: new Date().toISOString(),
     catalogue: books.length,
     targets: targets.length,

@@ -262,34 +262,85 @@ const fetchMetadata = cache(async (identifier: string): Promise<any | null> => {
 /**
  * The extracted metadata lives in the R2 bucket the Worker already binds, so
  * Supabase keeps only the searchable text and the page never parses a
- * multi-megabyte archive.org document. Missing or unreadable objects return
- * null and the caller falls back to the live archive.org read.
+ * multi-megabyte archive.org document. A binding that holds no object is a miss
+ * too: in Node `getCloudflareContext` resolves through wrangler to an empty
+ * local bucket, so the object is read over HTTP from PRERENDER_META_BASE.
+ * Anything unreadable returns null and the caller falls back to the live
+ * archive.org read.
  */
 export async function getStoredBookMeta(identifier: string): Promise<StoredBookMeta | null> {
   if (!identifier) return null;
+
   try {
     const mod: any = await import('@opennextjs/cloudflare');
     const ctx: any = await mod.getCloudflareContext({ async: true });
     const bucket = ctx?.env?.NEXT_INC_CACHE_R2_BUCKET;
-    if (!bucket) return null;
-    const object = await bucket.get(`book-meta/${identifier}.json`);
-    if (!object) return null;
-    return JSON.parse(await object.text()) as StoredBookMeta;
-  } catch {
-    // Outside a Worker there is no R2 binding. The prerender job runs Next in
-    // Node, so it reads the same object through the Worker's public endpoint;
-    // without this the stored copy would be skipped and every page would fall
-    // back to a multi-megabyte archive.org read.
-    const base = process.env.PRERENDER_META_BASE;
-    if (!base) return null;
-    try {
-      const response = await fetch(`${base.replace(/\/$/, '')}/book-meta/${encodeURIComponent(identifier)}`);
-      if (!response.ok) return null;
-      return (await response.json()) as StoredBookMeta;
-    } catch {
-      return null;
+    if (bucket) {
+      const object = await bucket.get(`book-meta/${identifier}.json`);
+      if (object) return JSON.parse(await object.text()) as StoredBookMeta;
     }
+  } catch {
+    // No R2 binding in this runtime; the HTTP copy below is the only source.
   }
+
+  return fetchStoredBookMeta(identifier);
+}
+
+type MetaPromise = Promise<StoredBookMeta | null>;
+
+/**
+ * The cap is a memory guard, not a tuning knob: a page holds one entry for a few
+ * seconds, so a run never comes near it. Over the cap a read still happens, it
+ * is just not shared - evicting to make room would drop a promise another render
+ * is waiting on.
+ */
+const PENDING_MAX = 200;
+
+const shared = globalThis as typeof globalThis & { __hudaMetaPending?: Map<string, MetaPromise> };
+
+/** Never rejects: every failure path resolves to null. */
+async function readStoredBookMeta(origin: string, identifier: string): Promise<StoredBookMeta | null> {
+  try {
+    const response = await safeFetch(`${origin}/book-meta/${encodeURIComponent(identifier)}`);
+    if (!response || !response.ok) return null;
+    return (await response.json()) as StoredBookMeta;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads the same object through the Worker's public endpoint. The prerender job
+ * runs Next in Node, where the binding exists but is empty, so without this the
+ * stored copy is skipped and the excerpt and the details card never reach the
+ * HTML that gets stored.
+ *
+ * Next renders a page twice for the request that generates its stored copy, and
+ * both renders reach this function at the same moment. `React.cache` cannot
+ * share the result - each render gets its own cache store - so the in-flight
+ * promise is kept on `globalThis`, keyed by source and identifier.
+ */
+function fetchStoredBookMeta(identifier: string): MetaPromise {
+  const base = process.env.PRERENDER_META_BASE;
+  if (!base) return Promise.resolve(null);
+  const origin = base.replace(/\/$/, '');
+  const key = `${origin}\u0000${identifier}`;
+
+  if (!shared.__hudaMetaPending) shared.__hudaMetaPending = new Map();
+  const pending = shared.__hudaMetaPending;
+
+  const running = pending.get(key);
+  if (running) return running;
+
+  const request = readStoredBookMeta(origin, identifier);
+  if (pending.size < PENDING_MAX) pending.set(key, request);
+  const release = () => {
+    setTimeout(() => {
+      if (pending.get(key) === request) pending.delete(key);
+    }, 5000);
+  };
+  request.then(release, release);
+  return request;
 }
 
 export function bookFromStoredMeta(meta: StoredBookMeta): Book {
