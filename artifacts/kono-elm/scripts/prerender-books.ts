@@ -12,6 +12,9 @@
  * the request path, so the free plan's egress allowance stays intact.
  */
 
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { CURATED_AUTHORS } from '../src/data/curated-authors';
 
 const SUPABASE_URL =
@@ -40,6 +43,31 @@ const CANARY_IDS = [
 ];
 const META_CHECK_EVERY = Math.max(0, Number(process.env.PRERENDER_META_CHECK_EVERY || 250));
 const META_FAILURE_LIMIT = Math.max(1, Number(process.env.PRERENDER_META_FAILURE_LIMIT || 2));
+/**
+ * Gap-fill is a separate mode: it re-renders only the stored pages whose own
+ * metadata carries a passage the stored HTML does not show. The daily run is
+ * untouched - without --gap-fill or PRERENDER_GAPFILL=1 nothing below runs.
+ */
+const GAPFILL = process.env.PRERENDER_GAPFILL === '1' || process.argv.includes('--gap-fill');
+const DRY_RUN = process.env.PRERENDER_DRY_RUN === '1' || process.argv.includes('--dry-run');
+/** Targeted pages per run. Twenty by default: the first production batch is twenty. */
+const GAPFILL_LIMIT = Math.max(1, Number(process.env.PRERENDER_GAPFILL_LIMIT || 20));
+/**
+ * The candidate limit alone would let a run whose pages are all already fixed
+ * walk the whole catalogue in one go, so the scan itself is bounded too.
+ */
+const GAPFILL_MAX_EXAMINED = Math.max(1, Number(process.env.PRERENDER_GAPFILL_MAX_EXAMINED || 500));
+/** Resume point: the last key examined by the previous run. Nothing is written anywhere. */
+const GAPFILL_AFTER = process.env.PRERENDER_GAPFILL_AFTER || '';
+/** The source is re-checked every twenty-five stored pages in this mode only. */
+const GAPFILL_CHECK_EVERY = 25;
+/** Local copies of the pages about to be overwritten. `off` disables them. */
+const GAPFILL_BACKUP_DIR =
+  process.env.PRERENDER_GAPFILL_BACKUP_DIR === 'off'
+    ? ''
+    : process.env.PRERENDER_GAPFILL_BACKUP_DIR || `.gapfill-backup/${new Date().toISOString().replace(/[:.]/g, '-')}`;
+const GAPFILL_RESTORE_DIR = process.env.PRERENDER_GAPFILL_RESTORE_DIR || '';
+
 /** Mirrors PAGE_SIZE in the section pages: sixty books per page. */
 const SECTION_PAGE_SIZE = 60;
 const PAGE_SIZE = 1000;
@@ -347,7 +375,298 @@ async function preflight(): Promise<void> {
   if (!response.ok) fail(`preflight failed: ${response.status} ${await response.text()}`);
 }
 
+/**
+ * Reads the stored copy of a page back through the Worker, so the decision is
+ * made on the bytes a visitor receives rather than on the render about to run.
+ */
+async function readStoredPage(key: string): Promise<string | null> {
+  const response = await fetch(`${SITE}/__meta/prerender?key=${encodeURIComponent(key)}`, {
+    headers: { 'x-admin-token': ADMIN_PASSWORD, 'cache-control': 'no-cache' }
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`stored read answered ${response.status}`);
+  return response.text();
+}
+
+/** The passage itself, not the heading: a page that shows the heading but not the text is still a gap. */
+function excerptShown(html: string, excerpt: string): boolean {
+  const needle = normalize(excerpt).slice(0, 60);
+  if (needle.length < 20) return false;
+  return normalize(html).includes(needle);
+}
+
+function sha256(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+interface BackupEntry {
+  key: string;
+  file: string;
+  sha256: string;
+  bytes: number;
+  savedAt: string;
+}
+
+/**
+ * Keeps the page we are about to replace on the runner's disk and reads it back
+ * before the overwrite is allowed, so a failed copy costs a skipped page rather
+ * than a lost one. Nothing is written to R2 for this.
+ */
+function saveBackup(dir: string, key: string, html: string): BackupEntry | null {
+  try {
+    const file = join(dir, key);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, html, 'utf8');
+    const digest = sha256(html);
+    if (sha256(readFileSync(file, 'utf8')) !== digest) return null;
+    return { key, file: relative(dir, file), sha256: digest, bytes: Buffer.byteLength(html), savedAt: new Date().toISOString() };
+  } catch {
+    return null;
+  }
+}
+
+function writeManifest(dir: string, payload: unknown): void {
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify(payload, null, 2), 'utf8');
+  } catch (error) {
+    console.warn(`  manifest not written: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+interface GapStats {
+  examined: number;
+  candidates: number;
+  stored: number;
+  skippedNoExcerpt: number;
+  skippedAlready: number;
+  skippedMissing: number;
+  skippedUnreadable: number;
+  skippedNoMetadata: number;
+  renderFailures: number;
+  storeFailures: number;
+  backupFailures: number;
+  readFailures: number;
+  metaFailures: number;
+}
+
+/**
+ * Re-renders only the pages that have a passage in their metadata and do not
+ * show it. Pages without a passage, pages that already show it, and pages that
+ * are not stored are all left alone, and nothing is written before the render
+ * proves it carries the passage.
+ */
+async function gapFill(): Promise<void> {
+  if (!SUPABASE_KEY) fail('SUPABASE_SERVICE_ROLE_KEY or SUPABASE_ANON_KEY is required');
+  if (!ADMIN_PASSWORD) fail('ADMIN_PASSWORD is required');
+
+  await preflight();
+  const books = await catalogue();
+  const canary = await metaCanary(books);
+  await verifyCanary(canary, books);
+
+  const ordered = books
+    .filter((book) => book.archiveId)
+    .map((book) => ({ book, key: storageKey(book) }))
+    .sort((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
+
+  const from = GAPFILL_AFTER ? ordered.findIndex((entry) => entry.key > GAPFILL_AFTER) : 0;
+  const start = from < 0 ? ordered.length : from;
+
+  const stats: GapStats = {
+    examined: 0, candidates: 0, stored: 0, skippedNoExcerpt: 0, skippedAlready: 0,
+    skippedMissing: 0, skippedUnreadable: 0, skippedNoMetadata: 0, renderFailures: 0,
+    storeFailures: 0, backupFailures: 0, readFailures: 0, metaFailures: 0
+  };
+  const planned: string[] = [];
+  const backups: BackupEntry[] = [];
+  const started = Date.now();
+  let sinceCheck = 0;
+  let consecutiveMetaFailures = 0;
+  let lastKey = GAPFILL_AFTER;
+  let aborted = false;
+
+  console.log(
+    `gapfill: ${ordered.length} books with an id, starting after ${GAPFILL_AFTER || '(the first)'}, ` +
+      `target ${GAPFILL_LIMIT} page(s), scanning at most ${GAPFILL_MAX_EXAMINED}, ${DRY_RUN ? 'dry run' : GAPFILL_BACKUP_DIR ? `backups in ${GAPFILL_BACKUP_DIR}` : 'NO backups'}`
+  );
+
+  for (let index = start; index < ordered.length; index += 1) {
+    if (stats.candidates >= GAPFILL_LIMIT) break;
+    if (stats.examined >= GAPFILL_MAX_EXAMINED) break;
+    if (state.aborted) { aborted = true; break; }
+
+    const { book, key } = ordered[index];
+    stats.examined += 1;
+    lastKey = key;
+
+    let meta: StoredMeta | null = null;
+    try {
+      meta = await readMeta(book.archiveId);
+      consecutiveMetaFailures = 0;
+    } catch (error) {
+      stats.metaFailures += 1;
+      consecutiveMetaFailures += 1;
+      console.warn(`  source failed for ${key}: ${error instanceof Error ? error.message : String(error)}`);
+      if (consecutiveMetaFailures >= META_FAILURE_LIMIT) {
+        abort(`book-meta source stopped responding while gap-filling ${key}`);
+        aborted = true;
+        break;
+      }
+      continue;
+    }
+
+    if (!meta) { stats.skippedNoMetadata += 1; continue; }
+    if (typeof meta.excerpt !== 'string' || !meta.excerpt.trim()) { stats.skippedNoExcerpt += 1; continue; }
+
+    let before: string | null = null;
+    try {
+      before = await readStoredPage(key);
+    } catch (error) {
+      stats.readFailures += 1;
+      console.warn(`  stored read failed for ${key}: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
+    if (before === null) { stats.skippedMissing += 1; continue; }
+    if (!before.includes('</html>')) { stats.skippedUnreadable += 1; continue; }
+    if (excerptShown(before, meta.excerpt)) { stats.skippedAlready += 1; continue; }
+
+    stats.candidates += 1;
+    if (DRY_RUN) {
+      if (planned.length < 50) planned.push(key);
+      continue;
+    }
+
+    let html = '';
+    try {
+      const response = await fetch(ORIGIN + pagePath(book), { headers: { accept: 'text/html' } });
+      if (!response.ok) throw new Error(`render answered ${response.status}`);
+      html = await response.text();
+      if (!html.includes('</html>')) throw new Error('render came back incomplete');
+      if (!excerptShown(html, meta.excerpt)) throw new Error('render carries no excerpt');
+    } catch (error) {
+      stats.renderFailures += 1;
+      console.warn(`  not stored ${key}: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
+
+    if (GAPFILL_BACKUP_DIR) {
+      const entry = saveBackup(GAPFILL_BACKUP_DIR, key, before);
+      if (!entry) {
+        stats.backupFailures += 1;
+        console.warn(`  not stored ${key}: backup could not be verified`);
+        continue;
+      }
+      backups.push(entry);
+    }
+
+    if (!(await store(key, html))) { stats.storeFailures += 1; continue; }
+    stats.stored += 1;
+    console.log(`  stored ${key}`);
+
+    sinceCheck += 1;
+    if (sinceCheck >= GAPFILL_CHECK_EVERY) {
+      sinceCheck = 0;
+      try {
+        await probeMeta(canary);
+      } catch (error) {
+        abort(`book-meta source stopped responding: ${error instanceof Error ? error.message : String(error)}`);
+        aborted = true;
+        break;
+      }
+    }
+  }
+
+  const report = {
+    mode: DRY_RUN ? 'dry-run' : 'gap-fill',
+    startedAt: new Date(started).toISOString(),
+    finishedAt: new Date().toISOString(),
+    minutes: Math.round((Date.now() - started) / 600) / 100,
+    cursorBefore: GAPFILL_AFTER || null,
+    cursorAfter: lastKey || null,
+    limit: GAPFILL_LIMIT,
+    maxExamined: GAPFILL_MAX_EXAMINED,
+    backupDir: GAPFILL_BACKUP_DIR || null,
+    aborted,
+    abortReason: state.reason || null,
+    ...stats,
+    planned: DRY_RUN ? planned : undefined
+  };
+
+  if (!DRY_RUN && GAPFILL_BACKUP_DIR) {
+    writeManifest(GAPFILL_BACKUP_DIR, { ...report, backups });
+  }
+
+  console.log(`gapfill: ${JSON.stringify(report)}`);
+  console.log(`gapfill: resume with PRERENDER_GAPFILL_AFTER=${lastKey || ''}`);
+
+  if (aborted) fail(`gap-fill aborted: ${state.reason} (${stats.stored} page(s) stored before the abort)`);
+  if (stats.storeFailures > 0) fail(`${stats.storeFailures} page(s) could not be stored`);
+  if (stats.renderFailures > 0) fail(`${stats.renderFailures} page(s) could not be rendered with their excerpt`);
+  if (stats.backupFailures > 0) fail(`${stats.backupFailures} page(s) had no verified backup`);
+  if (!DRY_RUN && stats.stored === 0 && stats.candidates > 0) fail('no page could be stored');
+}
+
+/**
+ * Puts the pages saved by a gap-fill run back, one at a time, and reads each one
+ * back to prove the restore landed. Only used with a backup directory.
+ */
+async function restoreBackups(): Promise<void> {
+  if (!ADMIN_PASSWORD) fail('ADMIN_PASSWORD is required');
+  if (!existsSync(GAPFILL_RESTORE_DIR)) fail(`restore directory not found: ${GAPFILL_RESTORE_DIR}`);
+  await preflight();
+
+  const manifestPath = join(GAPFILL_RESTORE_DIR, 'manifest.json');
+  let entries: BackupEntry[] = [];
+  if (existsSync(manifestPath)) {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { backups?: BackupEntry[] };
+    entries = manifest.backups || [];
+  } else {
+    const walk = (dir: string): string[] =>
+      readdirSync(dir).flatMap((name) => {
+        const full = join(dir, name);
+        return statSync(full).isDirectory() ? walk(full) : [full];
+      });
+    entries = walk(GAPFILL_RESTORE_DIR)
+      .map((file) => relative(GAPFILL_RESTORE_DIR, file).split('\\').join('/'))
+      .filter((key) => key.startsWith('prerender/'))
+      .map((key) => ({ key, file: key, sha256: '', bytes: 0, savedAt: '' }));
+  }
+
+  let restored = 0;
+  let failed = 0;
+  for (const entry of entries) {
+    const file = join(GAPFILL_RESTORE_DIR, entry.file);
+    const html = readFileSync(file, 'utf8');
+    if (entry.sha256 && sha256(html) !== entry.sha256) {
+      console.warn(`  skipped ${entry.key}: backup file does not match its hash`);
+      failed += 1;
+      continue;
+    }
+    if (!html.includes('</html>')) {
+      console.warn(`  skipped ${entry.key}: backup is not a complete document`);
+      failed += 1;
+      continue;
+    }
+    if (!(await store(entry.key, html))) { failed += 1; continue; }
+    const readBack = await readStoredPage(entry.key).catch(() => null);
+    if (readBack === null || sha256(readBack) !== sha256(html)) {
+      console.warn(`  ${entry.key}: stored copy does not match the backup after restore`);
+      failed += 1;
+      continue;
+    }
+    restored += 1;
+    console.log(`  restored ${entry.key}`);
+  }
+
+  console.log(`gapfill: restored ${restored}, failed ${failed}`);
+  if (failed > 0) fail(`${failed} page(s) could not be restored`);
+}
+
 async function main(): Promise<void> {
+  if (GAPFILL_RESTORE_DIR) return restoreBackups();
+  if (GAPFILL) return gapFill();
+
   if (!SUPABASE_KEY) fail('SUPABASE_SERVICE_ROLE_KEY or SUPABASE_ANON_KEY is required');
   if (!ADMIN_PASSWORD) fail('ADMIN_PASSWORD is required');
 
