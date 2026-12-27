@@ -11,6 +11,7 @@
  */
 
 import handler from './.open-next/worker.js';
+import { isExcerptSuppressed, publicStoredMeta } from './src/lib/book-excerpt';
 
 interface WorkerKV {
   get(key: string, type?: 'json'): Promise<any>;
@@ -590,6 +591,18 @@ async function bookMetaHandler(request: Request, url: URL, env: Env): Promise<Re
   if (!object) {
     return new Response('not found', { status: 404, headers: { 'cache-control': 'public, max-age=60' } });
   }
+
+  // A withheld passage leaves the public copy only. The object in R2 keeps it,
+  // and /__meta/enrich still serves it to the admin token, so removing an id
+  // from the list brings the passage back without a re-sweep. The shorter TTL
+  // bounds how long an edge copy of the stripped answer outlives that change.
+  if (isExcerptSuppressed(id)) {
+    const meta = await object.json().catch(() => null);
+    return Response.json(publicStoredMeta(id, meta as Record<string, unknown> | null) ?? {}, {
+      headers: { 'cache-control': 'public, max-age=600' }
+    });
+  }
+
   return new Response(object.body, {
     headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=86400' }
   });

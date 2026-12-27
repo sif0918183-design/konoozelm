@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { CURATED_AUTHORS } from '../src/data/curated-authors';
+import { isExcerptSuppressed } from '../src/lib/book-excerpt';
 
 const SUPABASE_URL =
   process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://ngguypbttfbgragcldxo.supabase.co';
@@ -157,6 +158,7 @@ async function metaCanary(books: BookRef[]): Promise<{ archiveId: string; excerp
 
   for (const archiveId of candidates) {
     if (!inCatalogue.has(archiveId)) continue;
+    if (isExcerptSuppressed(archiveId)) continue;
     const meta = await readMeta(archiveId).catch((error) => {
       fail(`book-meta preflight failed for ${archiveId}: ${error instanceof Error ? error.message : String(error)}`);
     });
@@ -441,6 +443,7 @@ interface GapStats {
   candidates: number;
   stored: number;
   skippedNoExcerpt: number;
+  skippedWithheld: number;
   skippedAlready: number;
   skippedMissing: number;
   skippedUnreadable: number;
@@ -517,7 +520,7 @@ async function walkCandidates(
   const start = from < 0 ? ordered.length : from;
 
   const stats: GapStats = {
-    examined: 0, candidates: 0, stored: 0, skippedNoExcerpt: 0, skippedAlready: 0,
+    examined: 0, candidates: 0, stored: 0, skippedNoExcerpt: 0, skippedWithheld: 0, skippedAlready: 0,
     skippedMissing: 0, skippedUnreadable: 0, skippedNoMetadata: 0, renderFailures: 0,
     storeFailures: 0, backupFailures: 0, readFailures: 0, metaFailures: 0
   };
@@ -551,6 +554,10 @@ async function walkCandidates(
     }
 
     if (!meta) { stats.skippedNoMetadata += 1; continue; }
+    // The page of a withheld book renders without its passage by design, so
+    // asking it to show one would fail the run for doing the right thing. The
+    // page itself is still built and stored like every other page.
+    if (isExcerptSuppressed(book.archiveId)) { stats.skippedWithheld += 1; continue; }
     if (typeof meta.excerpt !== 'string' || !meta.excerpt.trim()) { stats.skippedNoExcerpt += 1; continue; }
 
     let before: string | null = null;
