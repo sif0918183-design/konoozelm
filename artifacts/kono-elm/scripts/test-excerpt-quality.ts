@@ -245,12 +245,22 @@ console.log('a notice inside the text does not cut the text');
 // Every paragraph is unique: a repeated body would let a test pass even if the
 // skip had jumped past the first copy.
 const noticeIndex = (lines: string[], marker: string) => lines.findIndex((line) => line === marker);
+// Comparison only: the passage is normalised for the test, never for the reader.
+const normalise = (text: string) => text
+  .replace(/[\u064B-\u0652\u0670\u0640\u06D6-\u06ED]/g, '')
+  .replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+  .replace(/[«»"”“\u060C,.;:!?…]/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+/** Every paragraph appears whole, and in the order the book printed them. */
 const ordered = (passage: string, paragraphs: string[]) => {
-  let cursor = -1;
+  const hay = normalise(passage);
+  let cursor = 0;
   for (const paragraph of paragraphs) {
-    const at = passage.indexOf(paragraph.slice(0, 40), cursor + 1);
+    const needle = normalise(paragraph);
+    const at = hay.indexOf(needle, cursor);
     if (at < 0) return false;
-    cursor = at;
+    cursor = at + needle.length;
   }
   return true;
 };
@@ -271,7 +281,9 @@ const enLines = [
 ];
 const enText = enLines.join('\n');
 const enNoticeAt = noticeIndex(enLines, EN_NOTICE);
-const enLastMarker = enLines.slice(0, enNoticeAt).length - 2;
+// The window is measured from the last front-matter marker, which is where the
+// skip starts, not from the line that happens to precede the notice.
+const enLastMarker = enLines.lastIndexOf('LEIDEN - BOSTON');
 check('the notice is inside the gap window', enNoticeAt - enLastMarker <= 25);
 check('a paragraph sits between the marker and the notice', enLines[enNoticeAt - 1] === enParagraphs[0]);
 const enNotice = extractExcerpt(enText, 'en', 4000) as string;
@@ -303,7 +315,8 @@ const arLines = [
 ];
 const arText = arLines.join('\n');
 const arNoticeAt = noticeIndex(arLines, AR_NOTICE);
-check('the Arabic notice is inside the gap window', arNoticeAt - 1 <= 25);
+const arLastMarker = arLines.lastIndexOf('ولا يجوز اقتباس شيء من هذا الكتاب إلا بموافقة المؤلف');
+check('the Arabic notice is inside the gap window', arLastMarker > 0 && arNoticeAt - arLastMarker <= 25);
 check('a paragraph sits between the front matter and the notice', arLines[arNoticeAt - 1] === arParagraphs[0]);
 const arNotice = extractExcerpt(arText, 'ar', 4000) as string;
 check('the Arabic passage opens on the first paragraph',
@@ -315,7 +328,7 @@ check('the Arabic passage does not open on the notice',
 
 console.log('the audit samples, replayed from the fixture');
 type FixtureCase = {
-  id: string; lang: 'ar' | 'en'; withheld: boolean; complete: boolean;
+  id: string; lang: 'ar' | 'en'; withheld: boolean; complete: boolean; fullDocumentChars: number;
   showsWithoutId: boolean; fullDocumentShows: boolean; fullExcerptHead: string | null; text: string;
 };
 const fixture: { cases: FixtureCase[] } = JSON.parse(
@@ -328,12 +341,19 @@ check('the fixture covers both editions',
   fixture.cases.some((c) => c.lang === 'ar') && fixture.cases.some((c) => c.lang === 'en'));
 check('the fixture holds whole documents and heads',
   fixture.cases.some((c) => c.complete) && fixture.cases.some((c) => !c.complete));
+// `complete` is a claim about the stored text, so it is checked against the
+// length of the document it came from, not taken on trust.
+for (const entry of fixture.cases) {
+  check(`${entry.id}: complete means the text is the whole document`,
+    entry.complete === (entry.text.length === entry.fullDocumentChars));
+}
 for (const entry of fixture.cases) {
   const withoutId = extractExcerpt(entry.text, entry.lang);
   check(`${entry.id}: text judgement unchanged`, Boolean(withoutId) === entry.showsWithoutId);
-  // The recorded verdict is the one the whole document got during the audit.
-  // For a complete case the two texts are the same file, so the comparison is
-  // exact; for a head it is the link that catches a head that drifted away.
+  // `fullDocumentShows` and `fullExcerptHead` are the recorded result of the
+  // whole document, not a re-extraction: for the six complete cases the two
+  // texts are the same file, so the comparison is exact; for the ten heads the
+  // head must still yield the same verdict and the same opening.
   check(`${entry.id}: the text agrees with the whole document`,
     Boolean(withoutId) === entry.fullDocumentShows);
   if (entry.fullExcerptHead) {
@@ -434,6 +454,74 @@ const noisy = extractExcerpt(ENGLISH_NOISY, 'en');
 check('no token with digits inside a word survives',
   !noisy || !words(noisy).some((w) => /[A-Za-z][0-9]|[0-9][A-Za-z]/.test(w)));
 check('if accepted, it still reads', !noisy || looksReadable(noisy, 'en'));
+
+console.log('a wrapped paragraph still ends the front matter');
+// OCR breaks a paragraph at whatever column the page had, so a paragraph can be
+// five lines of sixty characters and never one line of a hundred and fifty.
+const wrap = (paragraphs: string[], width: number): string[] => {
+  const lines: string[] = [];
+  for (const paragraph of paragraphs) {
+    const words = paragraph.split(' ');
+    let line = '';
+    for (const word of words) {
+      if (line && (line + ' ' + word).length > width) { lines.push(line); line = word; }
+      else line = line ? line + ' ' + word : word;
+    }
+    if (line) lines.push(line);
+  }
+  return lines;
+};
+const EN_WRAPPED = wrap(enParagraphs, 58);
+const enWrappedLines = [
+  'BRILL', 'A History of the Straits Trade', 'LEIDEN - BOSTON',
+  ...EN_WRAPPED.slice(0, wrap([enParagraphs[0]], 58).length),
+  EN_NOTICE,
+  ...EN_WRAPPED.slice(wrap([enParagraphs[0]], 58).length),
+];
+const enWrappedText = enWrappedLines.join('\n');
+const enWrappedNoticeAt = noticeIndex(enWrappedLines, EN_NOTICE);
+const enWrappedLastMarker = 2;
+check('no wrapped line is as long as the paragraph threshold',
+  EN_WRAPPED.every((line) => line.length < 150));
+check('the wrapped notice is inside the gap window', enWrappedNoticeAt - enWrappedLastMarker <= 25);
+const enWrapped = extractExcerpt(enWrappedText, 'en', 4000) as string;
+check('the wrapped English passage opens on the first paragraph',
+  Boolean(enWrapped) && enWrapped.startsWith(enParagraphs[0].slice(0, 40)));
+check('the wrapped English passage keeps every paragraph, in order',
+  Boolean(enWrapped) && ordered(enWrapped, enParagraphs));
+
+// 70 characters is a realistic OCR column for this collection, and it keeps
+// every line well under the 110-character paragraph threshold - which is the
+// point: no single line may look like a paragraph.
+const AR_WRAPPED = wrap(arParagraphs, 70);
+const arWrappedLines = [
+  'يحظر نسخ أو تصوير أو إعادة نشر هذا الكتاب بأي وسيلة دون إذن كتابي من الناشر',
+  'ولا يجوز اقتباس شيء من هذا الكتاب إلا بموافقة المؤلف',
+  ...AR_WRAPPED.slice(0, wrap([arParagraphs[0]], 70).length),
+  AR_NOTICE,
+  ...AR_WRAPPED.slice(wrap([arParagraphs[0]], 70).length),
+];
+const arWrappedText = arWrappedLines.join('\n');
+const arWrappedNoticeAt = noticeIndex(arWrappedLines, AR_NOTICE);
+const arWrappedLastMarker = 1;
+check('no wrapped Arabic line reaches the paragraph threshold',
+  AR_WRAPPED.every((line) => line.length < 110));
+check('the wrapped Arabic notice is inside the gap window', arWrappedNoticeAt - arWrappedLastMarker <= 25);
+const arWrapped = extractExcerpt(arWrappedText, 'ar', 4000) as string;
+check('the wrapped Arabic passage opens on the first paragraph',
+  Boolean(arWrapped) && arWrapped.startsWith(arParagraphs[0].slice(0, 40)));
+check('the wrapped Arabic passage keeps every paragraph, in order',
+  Boolean(arWrapped) && ordered(arWrapped, arParagraphs));
+
+console.log('the order check notices damage');
+const enPassage = enWrapped as string;
+check('the checker accepts the passage it was given', Boolean(enPassage) && ordered(enPassage, enParagraphs));
+check('the checker rejects a paragraph with a fragment missing',
+  !ordered(enPassage.replace(enParagraphs[2].slice(0, 45), ''), enParagraphs));
+check('the checker rejects two paragraphs in the wrong order',
+  !ordered([enParagraphs[0], enParagraphs[2], enParagraphs[1], ...enParagraphs.slice(3)].join(' '), enParagraphs));
+check('the checker rejects a paragraph that is only half there',
+  !ordered(enParagraphs[0] + ' ' + enParagraphs[1].slice(0, 60), [enParagraphs[0], enParagraphs[1]]));
 
 console.log('the gate drops the damaged token, not the paragraph');
 const gated = gatePassage(ARABIC_WITH_NOISE, 'ar');

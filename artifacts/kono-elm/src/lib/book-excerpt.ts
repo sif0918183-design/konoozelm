@@ -81,8 +81,10 @@ export function excerptIsSettled(state: {
 const MIN_EXCERPT = 250;
 /** Lines a front-matter block may span between two markers and still be one page. */
 const FRONT_MATTER_GAP = 25;
-/** A line this long is a paragraph of the text, not a line of a front matter page. */
+/** How much text makes a paragraph, counted across the lines it was wrapped on. */
 const PARAGRAPH_LINE = { ar: 110, en: 150 } as const;
+/** The lines a wrapped paragraph may span. */
+const PARAGRAPH_LINES = 8;
 const MAX_EXCERPT = 1400;
 const SENTENCE_ENDS = ['. ', '؟ ', '! ', '۔ ', ': '];
 
@@ -191,7 +193,15 @@ function isFrontMatter(line: string): boolean {
  */
 function isNoise(line: string): boolean {
   const trimmed = line.trim();
-  if (trimmed.length < 12) return true;
+  if (trimmed.length < 12) {
+    // A short line is a page number or a running head, not text, unless it
+    // carries letters: OCR wraps the last word of a paragraph onto a line of its
+    // own, and dropping it cost the paragraph its final word. A Latin running
+    // head is upper case throughout, which tells it from a wrapped word.
+    const letters = /[A-Za-z\u0600-\u06FF]/.test(trimmed);
+    const runningHead = /^[^a-z]*$/.test(trimmed) && /[A-Z]/.test(trimmed);
+    return !letters || runningHead;
+  }
   // Divided by the line without its marks: a vocalised page is half marks, and
   // counting them as noise characters threw the whole mushaf line away.
   const bare = measured(trimmed);
@@ -416,22 +426,31 @@ export function extractExcerpt(
     .map((line, at) => (FRONT_PAGE_MARKERS.some((pattern) => pattern.test(line)) ? at : -1))
     .filter((at) => at >= 0);
   // The front matter is one block at the top of the file, so a marker extends
-  // the skip only while it sits close to the previous one, and only while the
-  // lines between them are front-matter lines. A book that discusses copyright
-  // puts the phrase after a full paragraph, and that paragraph ends the block:
-  // a front matter page carries no line as long as a paragraph of the text.
-  const paragraphBetween = (from: number, to: number) =>
-    rawLines.slice(from, to).some((line) =>
-      line.trim().length >= PARAGRAPH_LINE[lang] &&
-      !isFrontMatter(line) &&
-      !FRONT_PAGE_MARKERS.some((pattern) => pattern.test(line))
-    );
+  // the skip only while it sits close to the previous one. A paragraph of the
+  // text ends the block: it is read as the run of lines around the marker, not
+  // as one long line, because OCR wraps a paragraph over several short ones.
+  const frontMatterLine = (line: string) =>
+    !line.trim() ||
+    isNoise(line) ||
+    isFrontMatter(line) ||
+    FRONT_PAGE_MARKERS.some((pattern) => pattern.test(line));
+  const proseAround = (at: number, step: -1 | 1) => {
+    let total = 0;
+    for (let line = at + step, seen = 0; line >= 0 && line < rawLines.length && seen < PARAGRAPH_LINES; line += step, seen++) {
+      if (frontMatterLine(rawLines[line])) break;
+      total += rawLines[line].trim().length;
+    }
+    return total;
+  };
   let skipTo = 0;
   if (markedAt.length >= 2 && markedAt[0] < 30) {
     let last = markedAt[0];
     for (const at of markedAt.slice(1)) {
       if (at - last > FRONT_MATTER_GAP) break;
-      if (paragraphBetween(last, at)) break;
+      // A marker inside running text has a paragraph on each side of it. Front
+      // matter does not: a series list or a CIP entry is followed by another
+      // marker or by a short line, so the block keeps going through it.
+      if (proseAround(at, -1) >= PARAGRAPH_LINE[lang] && proseAround(at, 1) >= PARAGRAPH_LINE[lang]) break;
       last = at;
     }
     skipTo = last + 1;
