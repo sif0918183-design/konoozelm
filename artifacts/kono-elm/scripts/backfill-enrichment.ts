@@ -9,7 +9,7 @@
  * /metadata/<id>/metadata endpoint for the facts - so a full pass over the
  * catalogue costs a couple of gigabytes of bandwidth, not tens.
  */
-import { extractExcerpt, needsRepair, EXCERPT_BYTES, EXCERPT_VERSION } from '../src/lib/book-excerpt';
+import { extractExcerpt, needsRepair, excerptIsSettled, EXCERPT_BYTES, EXCERPT_VERSION } from '../src/lib/book-excerpt';
 import { extractBookDetails, BookDetails } from '../src/lib/book-details';
 
 const BASE_URL = (process.env.BASE_URL || 'https://hudalibrary.com').replace(/\/$/, '');
@@ -167,7 +167,7 @@ async function findOcrUrl(identifier: string): Promise<string | undefined> {
  * itself failed. Overwriting a good passage with a transient failure is data
  * loss, so the caller stores nothing when this returns undefined.
  */
-async function fetchExcerptOnce(url: string, lang: 'ar' | 'en'): Promise<string | null | undefined> {
+async function fetchExcerptOnce(url: string, lang: 'ar' | 'en', identifier: string): Promise<string | null | undefined> {
   try {
     const response = await fetch(url, {
       headers: { Range: `bytes=0-${EXCERPT_BYTES - 1}`, 'User-Agent': USER_AGENT },
@@ -176,18 +176,20 @@ async function fetchExcerptOnce(url: string, lang: 'ar' | 'en'): Promise<string 
     });
     if (response.status === 404 || response.status === 403) return null;
     if (!response.ok) return undefined;
-    return extractExcerpt(await readHead(response), lang) || null;
+    // The identifier travels with the text so a book on the withheld list never
+    // gets a passage stored again - by REPAIR, by a refill or by a version bump.
+    return extractExcerpt(await readHead(response), lang, undefined, identifier) || null;
   } catch {
     return undefined;
   }
 }
 
 /** archive.org throttles bursts; one retry turns most of them into answers. */
-async function fetchExcerpt(url: string, lang: 'ar' | 'en'): Promise<string | null | undefined> {
-  const first = await fetchExcerptOnce(url, lang);
+async function fetchExcerpt(url: string, lang: 'ar' | 'en', identifier: string): Promise<string | null | undefined> {
+  const first = await fetchExcerptOnce(url, lang, identifier);
   if (first !== undefined) return first;
   await new Promise((resolve) => setTimeout(resolve, 700));
-  return fetchExcerptOnce(url, lang);
+  return fetchExcerptOnce(url, lang, identifier);
 }
 
 async function main() {
@@ -224,8 +226,15 @@ async function main() {
           repair && typeof current?.excerpt === 'string' && needsRepair(current.excerpt, lang);
         const refill = process.env.REFILL_MISSING === '1';
         const missing = refill && current?.excerptVersion === EXCERPT_VERSION && !current?.excerpt;
-        const excerptSettled =
-          current?.excerptVersion === EXCERPT_VERSION && !suspect && !missing;
+        // A withheld book is settled for good: its stored passage is left exactly
+        // as it is - not rebuilt, and not overwritten with null either, so the
+        // decision stays reversible.
+        const excerptSettled = excerptIsSettled({
+          identifier: row.archiveId,
+          storedVersion: current?.excerptVersion as number | undefined,
+          suspect,
+          missing,
+        });
         if (excerptSettled && hasDetails) {
           counts.skipped++;
           continue;
@@ -242,13 +251,13 @@ async function main() {
 
         if (!excerptSettled) {
           let ocrUrl = (current?.ocrUrl as string | undefined) || undefined;
-          let excerpt = ocrUrl ? await fetchExcerpt(ocrUrl, lang) : null;
+          let excerpt = ocrUrl ? await fetchExcerpt(ocrUrl, lang, row.archiveId) : null;
           if (excerpt === null && !ocrUrl) {
             const encoded = encodeURIComponent(row.archiveId);
             ocrUrl = await findOcrUrl(row.archiveId);
             excerpt = ocrUrl
-              ? await fetchExcerpt(ocrUrl, lang)
-              : await fetchExcerpt(`https://archive.org/download/${encoded}/${encoded}_djvu.txt`, lang);
+              ? await fetchExcerpt(ocrUrl, lang, row.archiveId)
+              : await fetchExcerpt(`https://archive.org/download/${encoded}/${encoded}_djvu.txt`, lang, row.archiveId);
           }
           if (excerpt === undefined) {
             // The request failed; leave whatever is stored in place to retry.

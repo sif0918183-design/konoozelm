@@ -2,6 +2,7 @@ import * as React from 'react';
 import { normalizeYear, safeFetch } from './utils';
 import type { StoredBookMeta } from './book-meta';
 import { cleanSubjects, isPlausibleDescription } from './book-details';
+import { withoutSuppressedExcerpt } from './book-excerpt';
 
 // Next.js exposes React's request-scoped `cache`; plain Node (scripts, tests)
 // does not, so fall back to the uncached function there.
@@ -277,13 +278,15 @@ export async function getStoredBookMeta(identifier: string): Promise<StoredBookM
     const bucket = ctx?.env?.NEXT_INC_CACHE_R2_BUCKET;
     if (bucket) {
       const object = await bucket.get(`book-meta/${identifier}.json`);
-      if (object) return JSON.parse(await object.text()) as StoredBookMeta;
+      if (object) {
+        return withoutSuppressedExcerpt(identifier, JSON.parse(await object.text()) as StoredBookMeta);
+      }
     }
   } catch {
     // No R2 binding in this runtime; the HTTP copy below is the only source.
   }
 
-  return fetchStoredBookMeta(identifier);
+  return withoutSuppressedExcerpt(identifier, await fetchStoredBookMeta(identifier));
 }
 
 type MetaPromise = Promise<StoredBookMeta | null>;
