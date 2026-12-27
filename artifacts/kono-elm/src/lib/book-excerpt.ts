@@ -79,6 +79,8 @@ export function excerptIsSettled(state: {
 }
 
 const MIN_EXCERPT = 250;
+/** Lines a front-matter block may span between two markers and still be one page. */
+const FRONT_MATTER_GAP = 25;
 const MAX_EXCERPT = 1400;
 const SENTENCE_ENDS = ['. ', '؟ ', '! ', '۔ ', ': '];
 
@@ -300,8 +302,8 @@ const RECORD_MARKERS = [
   /^contract no\b/i, /^personal author\b/i, /^journal citation\b/i, /^clearinghouse\b/i,
 ];
 
-/** The body starts at the first line followed by more prose, not at line one. */
-function findBodyStart(lines: string[], lang: 'ar' | 'en', from = 0): number {
+/** The first line that starts a run of prose: a title page has none. */
+function firstProseRun(lines: string[], lang: 'ar' | 'en', from = 0): number {
   for (let index = from; index < lines.length; index++) {
     if (!isProseLine(lines[index], lang)) continue;
     let prose = 0;
@@ -310,7 +312,13 @@ function findBodyStart(lines: string[], lang: 'ar' | 'en', from = 0): number {
     }
     if (prose >= 3) return index;
   }
-  return from > 0 ? -1 : 0;
+  return -1;
+}
+
+/** The body starts at the first line followed by more prose, not at line one. */
+function findBodyStart(lines: string[], lang: 'ar' | 'en', from = 0): number {
+  const at = firstProseRun(lines, lang, from);
+  return at >= 0 ? at : from > 0 ? -1 : 0;
 }
 
 /**
@@ -352,7 +360,8 @@ function tokenFault(token: string, lang: 'ar' | 'en'): string | null {
   if (digit && /[A-Za-z][0-9]|[0-9][A-Za-z]/.test(token) && !/^\d+(?:st|nd|rd|th|s)\b/i.test(token)) {
     return 'digit-in-word';
   }
-  if (letters.length === 1 && !ENGLISH_SHORT.has(letters.toLowerCase())) return 'fragment';
+  // "1920s" carries one letter, but it is a decade, not a broken word.
+  if (!digit && letters.length === 1 && !ENGLISH_SHORT.has(letters.toLowerCase())) return 'fragment';
   return null;
 }
 
@@ -404,7 +413,19 @@ export function extractExcerpt(
   const markedAt = head
     .map((line, at) => (FRONT_PAGE_MARKERS.some((pattern) => pattern.test(line)) ? at : -1))
     .filter((at) => at >= 0);
-  const skipTo = markedAt.length >= 2 && markedAt[0] < 30 ? markedAt[markedAt.length - 1] + 1 : 0;
+  // The front matter is one block at the top of the file, so a marker only
+  // extends the skip while it sits close to the previous one. Without that gap
+  // rule, a book that discusses copyright - or quotes an imprint in the middle
+  // of a page - lost everything up to the mention, which is the text itself.
+  let skipTo = 0;
+  if (markedAt.length >= 2 && markedAt[0] < 30) {
+    let last = markedAt[0];
+    for (const at of markedAt.slice(1)) {
+      if (at - last > FRONT_MATTER_GAP) break;
+      last = at;
+    }
+    skipTo = last + 1;
+  }
 
   // A contents page whose entries carry no dot leaders is read by their shape:
   // a line that ends in a folio and carries no sentence punctuation. Two in a

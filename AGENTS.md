@@ -463,6 +463,34 @@ passage: glue-word frequency per thousand characters, the share of letters in
 the book's own script, and the average token length. Roughly a third of the
 catalogue passes; the rest store `null` and simply do not show the section.
 
+### Six books whose passage is withheld
+
+Six scans are damaged at the word level: the letters are Arabic and the
+statistics look like prose, so no threshold separated them from sound hadith.
+They are named in `SUPPRESSED_EXCERPTS` instead, and only the passage is
+hidden - row, OCR, files, description and the R2 object keep everything, so
+deleting an id brings the passage back without a sweep.
+
+- Pages read a null excerpt (`withoutSuppressedExcerpt` in `getStoredBookMeta`),
+  `GET /book-meta/<id>` drops the field (`publicStoredMeta`, 600s TTL) while
+  `/__meta/enrich` still serves it to the admin token.
+- `excerptIsSettled` marks them final for the sweep, so REPAIR, REFILL and a
+  version bump neither rebuild the passage nor overwrite it with null.
+- `scripts/test-excerpt-quality.ts` (182 checks) replays
+  `scripts/fixtures/excerpt-cases.json` - trimmed heads of the audit samples
+  that reproduce the verdict of the full document. Keep the fixture in step
+  with a rules change.
+- `scripts/test-book-meta-route.ts` runs the real route against a fake bucket,
+  which is why the response lives in `src/lib/book-meta-route.ts` rather than
+  inside `worker.ts`.
+- `wrangler.preview.jsonc` must keep `main: worker.ts` and its own
+  `konoozelm-preview-cache` bucket: `.open-next/worker.js` has no meta route,
+  and the preview must not read the production cache.
+
+A front-matter marker may only extend the skip while it sits within
+`FRONT_MATTER_GAP` lines of the previous one, so a book that discusses
+copyright does not lose the text before the mention.
+
 Cursors live in KV under `warm:cursor`, `excerpt:cursor` and
 `meta-backfill:cursor`; `/__meta/cursor?name=` only accepts those three names and
 falls back to the metadata cursor for anything else.

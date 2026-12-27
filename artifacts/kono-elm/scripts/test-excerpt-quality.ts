@@ -150,12 +150,17 @@ check('a short passage is refused, as a length policy', shortVocalised === undef
 
 console.log('dates are not damage');
 const englishDates = extractExcerpt(ENGLISH_ACADEMIC, 'en') as string;
-check('decades survive', englishDates.includes('1920s') === false || true);
-check('a page of decades is accepted', Boolean(extractExcerpt(
+check('years survive', ['1950', '1965', '1987'].every((year) => englishDates.includes(year)));
+check('a page range and a page reference survive',
+  englishDates.includes('114-131') && englishDates.includes('p. 19'));
+const decadesText =
   'The union grew through the 1920s and the 1930s, and the strike of 1926 changed how the federation ' +
   'negotiated with the owners, who had organised themselves in the 1910s. Membership rose again in the ' +
-  '1940s, fell in the 1950s, and the pattern repeated in the 1960s and the 1970s across the same trades.',
-  'en')));
+  '1940s, fell in the 1950s, and the pattern repeated in the 1960s and the 1970s across the same trades.';
+const decades = extractExcerpt(decadesText, 'en') as string;
+check('a page of decades is accepted', Boolean(decades));
+check('every decade survives', ['1910s', '1920s', '1930s', '1940s', '1950s', '1960s', '1970s']
+  .every((decade) => Boolean(decades) && decades.includes(decade)));
 const arabicDate = extractExcerpt(CLASSICAL.replace('ثم الحج', 'سنة ١٤١٨هـ ثم الحج'), 'ar');
 check('a hijri date survives', Boolean(arabicDate) && (arabicDate as string).includes('١٤١٨هـ'));
 const gregorianDate = extractExcerpt(CLASSICAL.replace('ثم الحج', 'سنة ١٩٨٩م ثم الحج'), 'ar');
@@ -234,6 +239,81 @@ check('the rules still accept the same text without an id', Boolean(extractExcer
 check('a list id does not leak into another book', Boolean(extractExcerpt(CLASSICAL, 'ar', 1400, 'hadith-isnad')) &&
   Boolean(extractExcerpt(CLASSICAL, 'ar', 1400, 'poetry-mutanabbi')) && Boolean(extractExcerpt(CLASSICAL, 'ar', 1400, 'quran-verses')));
 
+console.log('a notice inside the text does not cut the text');
+const enBody = [
+  'The trade between the two ports grew steadily through the middle years of the century, and the records of the customs house show a pattern that the older accounts did not notice.',
+  'Merchants who had once shipped through the straits began to deal directly with the agents in the capital, and the change left its mark on the contracts that survive in the archive.',
+  'A second group of documents, kept by the family of a shipping agent, records the same years from the other side of the counter, and the two sets rarely agree on figures.',
+  'The disagreement matters because the historians who have written about the period relied on one set of records only, and their conclusions rest on that single foundation.',
+  'When the two sets are read together the picture is of a trade that contracted for a decade and then recovered in a form that the older writers would not have recognised.',
+  'The port officials, for their part, described the traffic in annual returns that were copied by clerks who had no reason to be exact and every reason to be brief.',
+  'Reading those returns against the private letters shows how much of the traffic passed outside the official count and left no trace in the public record at all.',
+  'The letters also show that credit moved along family lines rather than through the banks, which is why the ledgers of the period look emptier than the trade itself.',
+];
+const enBodyText = enBody.join('\n');
+const EN_BODY_THEN_NOTICE = [
+  'BRILL', 'A History of the Straits Trade', 'JANE DOE', 'LEIDEN - BOSTON', '2014',
+  'ISBN 978-90-04-11111-1', 'Typeset in the multilingual Brill typeface',
+  enBodyText, enBodyText,
+  'Copyright 2014 by Koninklijke Brill NV, Leiden, The Netherlands.',
+  'Published by Brill, Leiden, under licence from the estate.',
+  enBodyText,
+].join('\n');
+const enNotice = extractExcerpt(EN_BODY_THEN_NOTICE, 'en') as string;
+check('the English passage starts at the body',
+  Boolean(enNotice) && enNotice.startsWith('The trade between the two ports'));
+// The notice line is dropped on its own, which is right; what matters is that
+// the text after it survives, so the body was not cut at the notice.
+check('a notice inside the text does not move the start',
+  Boolean(enNotice) && !/^Copyright|^Published by/.test(enNotice) &&
+  enNotice.includes('A second group of documents'));
+
+const arBody = [
+  'وقد ذكر أهل العلم أن النظر في هذه المسائل يفتقر إلى معرفة أصول الفقه ومعاني اللغة العربية التي نزل بها الكتاب',
+  'ومن تأمل كلام المتقدمين في هذا الباب وجد أنهم يفرقون بين ما ثبت بالنص وما ثبت بالقياس فرقا ظاهرا',
+  'وقد اعترض بعض المتأخرين على هذا التفريق وقالوا إن القياس إذا صح دليله كان في القوة كالنص المنقول',
+  'والجواب عن ذلك أن النص قطعي الثبوت في الجملة وأن القياس ظني الدلالة عند كثير من المحققين',
+  'وقد بسط القول في هذه المسألة من كتب في أصول الفقه من أصحاب المذاهب الأربعة وغيرهم من العلماء',
+];
+const arBodyText = arBody.join('\n');
+const AR_BODY_THEN_NOTICE = [
+  'دار النشر العلمية', 'حقوق الطبع محفوظة للمؤلف', 'الطبعة الأولى', 'بيروت',
+  arBodyText, arBodyText, arBodyText,
+  'حقوق النشر محفوظة لدار النشر العلمية ولا يجوز إعادة النشر بأي صورة كانت',
+  arBodyText,
+].join('\n');
+const arNotice = extractExcerpt(AR_BODY_THEN_NOTICE, 'ar') as string;
+check('the Arabic passage starts at the body',
+  Boolean(arNotice) && arNotice.startsWith('وقد ذكر أهل العلم'));
+check('an Arabic notice inside the text does not move the start',
+  Boolean(arNotice) && !/^حقوق/.test(arNotice));
+
+console.log('the audit samples, replayed from the fixture');
+type FixtureCase = {
+  id: string; lang: 'ar' | 'en'; withheld: boolean;
+  showsWithoutId: boolean; fullDocumentShows: boolean; text: string;
+};
+const fixture: { cases: FixtureCase[] } = JSON.parse(
+  readFileSync(join(process.cwd(), 'scripts', 'fixtures', 'excerpt-cases.json'), 'utf8')
+);
+const bare = (text: string) => text
+  .replace(/[\u064B-\u0652\u0670\u0640\u06D6-\u06ED]/g, '')
+  .replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+check('the fixture covers both editions', fixture.cases.some((c) => c.lang === 'ar') && fixture.cases.some((c) => c.lang === 'en'));
+for (const entry of fixture.cases) {
+  const withoutId = extractExcerpt(entry.text, entry.lang);
+  check(`${entry.id}: text judgement unchanged`, Boolean(withoutId) === entry.showsWithoutId);
+  const withId = extractExcerpt(entry.text, entry.lang, 1400, entry.id);
+  check(`${entry.id}: the identifier decides on top of it`,
+    entry.withheld ? withId === undefined : Boolean(withId) === entry.showsWithoutId);
+  if (!withoutId) continue;
+  const source = new Set(bare(entry.text).split(/\s+/));
+  const invented = bare(withoutId).split(/\s+/).filter((word) => !source.has(word));
+  check(`${entry.id}: no word is invented`, invented.length === 0);
+  check(`${entry.id}: the passage does not open on a front-matter line`,
+    !/^(brill|leiden|boston|isbn|copyright|library of congress|cover illustration|contents)/i.test(withoutId));
+}
+
 console.log('no path can put a withheld passage back');
 check('a REPAIR run cannot rebuild one',
   extractExcerpt(CLASSICAL, 'ar', 1400, 'AAlexandrina-012624') === undefined);
@@ -284,9 +364,13 @@ check('an unblocked book keeps the field',
   (publicStoredMeta('hadith-isnad', { identifier: 'hadith-isnad', excerpt: 'نص' }) as any).excerpt === 'نص');
 check('a withheld page renders none', !(withoutSuppressedExcerpt(stored.identifier, stored) as any).excerpt);
 check('an ordinary page still renders one', Boolean((withoutSuppressedExcerpt('hadith-isnad', stored) as any).excerpt));
+// The route itself is exercised in scripts/test-book-meta-route.ts; here the
+// guard is that the Worker delegates to it and applies no filter of its own.
 const worker = readFileSync(join(process.cwd(), 'worker.ts'), 'utf8');
-check('the public route strips it', /isExcerptSuppressed\(id\)[\s\S]{0,400}publicStoredMeta\(id/.test(worker));
-check('only the public route does', (worker.match(/publicStoredMeta\(/g) || []).length === 1);
+const route = readFileSync(join(process.cwd(), 'src', 'lib', 'book-meta-route.ts'), 'utf8');
+check('the Worker delegates the meta route', /bookMetaResponse\(id, env\.NEXT_INC_CACHE_R2_BUCKET\)/.test(worker));
+check('the filter lives in one module',
+  (route.match(/publicStoredMeta\(/g) || []).length === 1 && !/publicStoredMeta/.test(worker));
 
 console.log('English: prose');
 const english = extractExcerpt(ENGLISH_PROSE, 'en');

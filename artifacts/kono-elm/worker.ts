@@ -11,7 +11,7 @@
  */
 
 import handler from './.open-next/worker.js';
-import { isExcerptSuppressed, publicStoredMeta } from './src/lib/book-excerpt';
+import { authorised, bookMetaResponse, enrichReadResponse } from './src/lib/book-meta-route';
 
 interface WorkerKV {
   get(key: string, type?: 'json'): Promise<any>;
@@ -369,7 +369,7 @@ function listingKey(key: string): boolean {
 }
 
 async function prerenderStoreHandler(request: Request, url: URL, env: Env): Promise<Response> {
-  if (!env.ADMIN_PASSWORD || request.headers.get('x-admin-token') !== env.ADMIN_PASSWORD) {
+  if (!authorised(request.headers, env.ADMIN_PASSWORD)) {
     return new Response('unauthorized', { status: 401 });
   }
 
@@ -563,7 +563,7 @@ async function bookMetaHandler(request: Request, url: URL, env: Env): Promise<Re
   if (!id || id.includes('/')) return new Response('bad id', { status: 400 });
 
   if (request.method === 'POST' || request.method === 'PUT') {
-    if (!env.ADMIN_PASSWORD || request.headers.get('x-admin-token') !== env.ADMIN_PASSWORD) {
+    if (!authorised(request.headers, env.ADMIN_PASSWORD)) {
       return new Response('unauthorized', { status: 401 });
     }
     const body = await request.text();
@@ -587,30 +587,12 @@ async function bookMetaHandler(request: Request, url: URL, env: Env): Promise<Re
     return new Response('ok');
   }
 
-  const object = await env.NEXT_INC_CACHE_R2_BUCKET.get(`book-meta/${id}.json`);
-  if (!object) {
-    return new Response('not found', { status: 404, headers: { 'cache-control': 'public, max-age=60' } });
-  }
-
-  // A withheld passage leaves the public copy only. The object in R2 keeps it,
-  // and /__meta/enrich still serves it to the admin token, so removing an id
-  // from the list brings the passage back without a re-sweep. The shorter TTL
-  // bounds how long an edge copy of the stripped answer outlives that change.
-  if (isExcerptSuppressed(id)) {
-    const meta = await object.json().catch(() => null);
-    return Response.json(publicStoredMeta(id, meta as Record<string, unknown> | null) ?? {}, {
-      headers: { 'cache-control': 'public, max-age=600' }
-    });
-  }
-
-  return new Response(object.body, {
-    headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=86400' }
-  });
+  return bookMetaResponse(id, env.NEXT_INC_CACHE_R2_BUCKET);
 }
 
 async function enrichBatchHandler(request: Request, env: Env): Promise<Response> {
   if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
-  if (!env.ADMIN_PASSWORD || request.headers.get('x-admin-token') !== env.ADMIN_PASSWORD) {
+  if (!authorised(request.headers, env.ADMIN_PASSWORD)) {
     return new Response('unauthorized', { status: 401 });
   }
   const body: any = await request.json().catch(() => null);
@@ -618,14 +600,7 @@ async function enrichBatchHandler(request: Request, env: Env): Promise<Response>
   if (ids.length > ENRICH_BATCH_LIMIT) return new Response('batch too large', { status: 413 });
 
   if (body?.action === 'read') {
-    const items = await Promise.all(
-      ids.map(async (id) => {
-        const object = await env.NEXT_INC_CACHE_R2_BUCKET.get(`book-meta/${id}.json`);
-        if (!object) return { id, meta: null };
-        return { id, meta: await object.json().catch(() => null) };
-      })
-    );
-    return Response.json({ items });
+    return Response.json({ items: await enrichReadResponse(ids, env.NEXT_INC_CACHE_R2_BUCKET) });
   }
 
   if (body?.action === 'write') {
@@ -662,7 +637,7 @@ async function metaCursorHandler(request: Request, url: URL, env: Env): Promise<
   const requested = url.searchParams.get('name');
   const name = requested === 'warm' || requested === 'excerpt' ? `${requested}:cursor` : META_CURSOR_KEY;
   if (request.method === 'POST') {
-    if (!env.ADMIN_PASSWORD || request.headers.get('x-admin-token') !== env.ADMIN_PASSWORD) {
+    if (!authorised(request.headers, env.ADMIN_PASSWORD)) {
       return new Response('unauthorized', { status: 401 });
     }
     const body: any = await request.json().catch(() => null);
