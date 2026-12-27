@@ -240,58 +240,83 @@ check('a list id does not leak into another book', Boolean(extractExcerpt(CLASSI
   Boolean(extractExcerpt(CLASSICAL, 'ar', 1400, 'poetry-mutanabbi')) && Boolean(extractExcerpt(CLASSICAL, 'ar', 1400, 'quran-verses')));
 
 console.log('a notice inside the text does not cut the text');
-const enBody = [
-  'The trade between the two ports grew steadily through the middle years of the century, and the records of the customs house show a pattern that the older accounts did not notice.',
-  'Merchants who had once shipped through the straits began to deal directly with the agents in the capital, and the change left its mark on the contracts that survive in the archive.',
-  'A second group of documents, kept by the family of a shipping agent, records the same years from the other side of the counter, and the two sets rarely agree on figures.',
-  'The disagreement matters because the historians who have written about the period relied on one set of records only, and their conclusions rest on that single foundation.',
-  'When the two sets are read together the picture is of a trade that contracted for a decade and then recovered in a form that the older writers would not have recognised.',
-  'The port officials, for their part, described the traffic in annual returns that were copied by clerks who had no reason to be exact and every reason to be brief.',
-  'Reading those returns against the private letters shows how much of the traffic passed outside the official count and left no trace in the public record at all.',
-  'The letters also show that credit moved along family lines rather than through the banks, which is why the ledgers of the period look emptier than the trade itself.',
+// The notice sits two lines after the last front-matter marker, well inside
+// FRONT_MATTER_GAP, so the gap rule alone would extend the skip through it.
+// Every paragraph is unique: a repeated body would let a test pass even if the
+// skip had jumped past the first copy.
+const noticeIndex = (lines: string[], marker: string) => lines.findIndex((line) => line === marker);
+const ordered = (passage: string, paragraphs: string[]) => {
+  let cursor = -1;
+  for (const paragraph of paragraphs) {
+    const at = passage.indexOf(paragraph.slice(0, 40), cursor + 1);
+    if (at < 0) return false;
+    cursor = at;
+  }
+  return true;
+};
+
+const enParagraphs = [
+  'The trade between the two ports grew steadily through the middle years of the century, and the records of the customs house show a pattern that the older accounts did not notice at all.',
+  'Merchants who had once shipped through the straits began to deal directly with the agents in the capital, and the change left its mark on the contracts that survive in the archive today.',
+  'A second group of documents, kept by the family of a shipping agent, records the same years from the other side of the counter, and the two sets rarely agree on the figures they report.',
+  'The disagreement matters because the historians who have written about the period relied on one set of records only, and their conclusions rest on that single and narrow foundation.',
+  'When the two sets are read together the picture is of a trade that contracted for a decade and then recovered in a form that the older writers would not have recognised as growth.',
+  'The port officials described the traffic in annual returns copied by clerks who had no reason to be exact, which is why the public record of the period is thinner than the trade itself.',
 ];
-const enBodyText = enBody.join('\n');
-const EN_BODY_THEN_NOTICE = [
+const EN_NOTICE = 'Copyright 2014 by Koninklijke Brill NV, Leiden, The Netherlands.';
+const enLines = [
   'BRILL', 'A History of the Straits Trade', 'JANE DOE', 'LEIDEN - BOSTON', '2014',
   'ISBN 978-90-04-11111-1', 'Typeset in the multilingual Brill typeface',
-  enBodyText, enBodyText,
-  'Copyright 2014 by Koninklijke Brill NV, Leiden, The Netherlands.',
-  'Published by Brill, Leiden, under licence from the estate.',
-  enBodyText,
-].join('\n');
-const enNotice = extractExcerpt(EN_BODY_THEN_NOTICE, 'en') as string;
-check('the English passage starts at the body',
-  Boolean(enNotice) && enNotice.startsWith('The trade between the two ports'));
-// The notice line is dropped on its own, which is right; what matters is that
-// the text after it survives, so the body was not cut at the notice.
-check('a notice inside the text does not move the start',
-  Boolean(enNotice) && !/^Copyright|^Published by/.test(enNotice) &&
-  enNotice.includes('A second group of documents'));
-
-const arBody = [
-  'وقد ذكر أهل العلم أن النظر في هذه المسائل يفتقر إلى معرفة أصول الفقه ومعاني اللغة العربية التي نزل بها الكتاب',
-  'ومن تأمل كلام المتقدمين في هذا الباب وجد أنهم يفرقون بين ما ثبت بالنص وما ثبت بالقياس فرقا ظاهرا',
-  'وقد اعترض بعض المتأخرين على هذا التفريق وقالوا إن القياس إذا صح دليله كان في القوة كالنص المنقول',
-  'والجواب عن ذلك أن النص قطعي الثبوت في الجملة وأن القياس ظني الدلالة عند كثير من المحققين',
-  'وقد بسط القول في هذه المسألة من كتب في أصول الفقه من أصحاب المذاهب الأربعة وغيرهم من العلماء',
+  enParagraphs[0], EN_NOTICE, ...enParagraphs.slice(1),
 ];
-const arBodyText = arBody.join('\n');
-const AR_BODY_THEN_NOTICE = [
-  'دار النشر العلمية', 'حقوق الطبع محفوظة للمؤلف', 'الطبعة الأولى', 'بيروت',
-  arBodyText, arBodyText, arBodyText,
-  'حقوق النشر محفوظة لدار النشر العلمية ولا يجوز إعادة النشر بأي صورة كانت',
-  arBodyText,
-].join('\n');
-const arNotice = extractExcerpt(AR_BODY_THEN_NOTICE, 'ar') as string;
-check('the Arabic passage starts at the body',
-  Boolean(arNotice) && arNotice.startsWith('وقد ذكر أهل العلم'));
-check('an Arabic notice inside the text does not move the start',
-  Boolean(arNotice) && !/^حقوق/.test(arNotice));
+const enText = enLines.join('\n');
+const enNoticeAt = noticeIndex(enLines, EN_NOTICE);
+const enLastMarker = enLines.slice(0, enNoticeAt).length - 2;
+check('the notice is inside the gap window', enNoticeAt - enLastMarker <= 25);
+check('a paragraph sits between the marker and the notice', enLines[enNoticeAt - 1] === enParagraphs[0]);
+const enNotice = extractExcerpt(enText, 'en', 4000) as string;
+check('the English passage opens on the first paragraph',
+  Boolean(enNotice) && enNotice.startsWith(enParagraphs[0].slice(0, 40)));
+check('the English passage keeps every paragraph, in order',
+  Boolean(enNotice) && ordered(enNotice, enParagraphs));
+check('the English passage does not open on the notice',
+  Boolean(enNotice) && !enNotice.startsWith('Copyright'));
+
+const arParagraphs = [
+  'وقد ذكر المحققون في هذا الباب أن النظر في المسائل الأصولية يفتقر إلى معرفة أصول الفقه ومعاني اللغة العربية التي نزل بها الكتاب الكريم على النبي محمد',
+  'ومن تأمل كلام المتقدمين في هذا الباب وجد أنهم يفرقون بين الأحكام الثابتة بالنصوص والأحكام الثابتة بالقياس فرقا ظاهرا في كثير من المسائل العملية',
+  'وقد اعترض بعض المتأخرين على هذا التفريق وقالوا إن القياس الصحيح إذا كان دليله واضحا كان في القوة كالنص المنقول في كتب الأصول المعتمدة عند الجمهور',
+  'والجواب عن ذلك من وجهين أن النصوص قطعية الثبوت في الجملة وأن القياس ظني الدلالة عند كثير من المحققين من أصحاب المذاهب المشهورة في الأمصار',
+  'وقد بسط القول في هذه المسألة كثير من العلماء في مصنفاتهم الأصولية من أصحاب المذاهب الأربعة وغيرهم من المتقدمين والمتأخرين في القرون الماضية',
+  'والذي يظهر من مجموع كلامهم أن المسألة اجتهادية لا قطعية وأن الخلاف فيها معتبر عند المحققين من العلماء في القديم والحديث بلا نكير',
+];
+// The front matter of an Arabic edition: the reservation notice printed on the
+// verso of the title page, then the publisher. Both lines are page markers, so
+// the skip starts here; the notice inside the body below is a marker too, and
+// it must not move the start past the first paragraph.
+const AR_NOTICE = 'يحظر إعادة نشر هذا الفصل أو اقتباسه دون إذن مكتوب من المؤلف';
+const arLines = [
+  'يحظر نسخ أو تصوير أو إعادة نشر هذا الكتاب بأي وسيلة دون إذن كتابي من الناشر',
+  'ولا يجوز اقتباس شيء من هذا الكتاب إلا بموافقة المؤلف',
+  'دار النشر العلمية - بيروت',
+  arParagraphs[0], AR_NOTICE, ...arParagraphs.slice(1),
+];
+const arText = arLines.join('\n');
+const arNoticeAt = noticeIndex(arLines, AR_NOTICE);
+check('the Arabic notice is inside the gap window', arNoticeAt - 1 <= 25);
+check('a paragraph sits between the front matter and the notice', arLines[arNoticeAt - 1] === arParagraphs[0]);
+const arNotice = extractExcerpt(arText, 'ar', 4000) as string;
+check('the Arabic passage opens on the first paragraph',
+  Boolean(arNotice) && arNotice.startsWith(arParagraphs[0].slice(0, 40)));
+check('the Arabic passage keeps every paragraph, in order',
+  Boolean(arNotice) && ordered(arNotice, arParagraphs));
+check('the Arabic passage does not open on the notice',
+  Boolean(arNotice) && !arNotice.startsWith('يحظر'));
 
 console.log('the audit samples, replayed from the fixture');
 type FixtureCase = {
-  id: string; lang: 'ar' | 'en'; withheld: boolean;
-  showsWithoutId: boolean; fullDocumentShows: boolean; text: string;
+  id: string; lang: 'ar' | 'en'; withheld: boolean; complete: boolean;
+  showsWithoutId: boolean; fullDocumentShows: boolean; fullExcerptHead: string | null; text: string;
 };
 const fixture: { cases: FixtureCase[] } = JSON.parse(
   readFileSync(join(process.cwd(), 'scripts', 'fixtures', 'excerpt-cases.json'), 'utf8')
@@ -299,10 +324,22 @@ const fixture: { cases: FixtureCase[] } = JSON.parse(
 const bare = (text: string) => text
   .replace(/[\u064B-\u0652\u0670\u0640\u06D6-\u06ED]/g, '')
   .replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
-check('the fixture covers both editions', fixture.cases.some((c) => c.lang === 'ar') && fixture.cases.some((c) => c.lang === 'en'));
+check('the fixture covers both editions',
+  fixture.cases.some((c) => c.lang === 'ar') && fixture.cases.some((c) => c.lang === 'en'));
+check('the fixture holds whole documents and heads',
+  fixture.cases.some((c) => c.complete) && fixture.cases.some((c) => !c.complete));
 for (const entry of fixture.cases) {
   const withoutId = extractExcerpt(entry.text, entry.lang);
   check(`${entry.id}: text judgement unchanged`, Boolean(withoutId) === entry.showsWithoutId);
+  // The recorded verdict is the one the whole document got during the audit.
+  // For a complete case the two texts are the same file, so the comparison is
+  // exact; for a head it is the link that catches a head that drifted away.
+  check(`${entry.id}: the text agrees with the whole document`,
+    Boolean(withoutId) === entry.fullDocumentShows);
+  if (entry.fullExcerptHead) {
+    check(`${entry.id}: it opens where the whole document opens`,
+      Boolean(withoutId) && (withoutId as string).startsWith(entry.fullExcerptHead));
+  }
   const withId = extractExcerpt(entry.text, entry.lang, 1400, entry.id);
   check(`${entry.id}: the identifier decides on top of it`,
     entry.withheld ? withId === undefined : Boolean(withId) === entry.showsWithoutId);

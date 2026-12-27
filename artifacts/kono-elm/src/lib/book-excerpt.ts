@@ -81,6 +81,8 @@ export function excerptIsSettled(state: {
 const MIN_EXCERPT = 250;
 /** Lines a front-matter block may span between two markers and still be one page. */
 const FRONT_MATTER_GAP = 25;
+/** A line this long is a paragraph of the text, not a line of a front matter page. */
+const PARAGRAPH_LINE = { ar: 110, en: 150 } as const;
 const MAX_EXCERPT = 1400;
 const SENTENCE_ENDS = ['. ', '؟ ', '! ', '۔ ', ': '];
 
@@ -413,15 +415,23 @@ export function extractExcerpt(
   const markedAt = head
     .map((line, at) => (FRONT_PAGE_MARKERS.some((pattern) => pattern.test(line)) ? at : -1))
     .filter((at) => at >= 0);
-  // The front matter is one block at the top of the file, so a marker only
-  // extends the skip while it sits close to the previous one. Without that gap
-  // rule, a book that discusses copyright - or quotes an imprint in the middle
-  // of a page - lost everything up to the mention, which is the text itself.
+  // The front matter is one block at the top of the file, so a marker extends
+  // the skip only while it sits close to the previous one, and only while the
+  // lines between them are front-matter lines. A book that discusses copyright
+  // puts the phrase after a full paragraph, and that paragraph ends the block:
+  // a front matter page carries no line as long as a paragraph of the text.
+  const paragraphBetween = (from: number, to: number) =>
+    rawLines.slice(from, to).some((line) =>
+      line.trim().length >= PARAGRAPH_LINE[lang] &&
+      !isFrontMatter(line) &&
+      !FRONT_PAGE_MARKERS.some((pattern) => pattern.test(line))
+    );
   let skipTo = 0;
   if (markedAt.length >= 2 && markedAt[0] < 30) {
     let last = markedAt[0];
     for (const at of markedAt.slice(1)) {
       if (at - last > FRONT_MATTER_GAP) break;
+      if (paragraphBetween(last, at)) break;
       last = at;
     }
     skipTo = last + 1;
