@@ -270,7 +270,7 @@ export default async function EnglishBookPage({ params }: Props) {
     (bookFiles || []).find((file) => /\.pdf$/i.test(String(file.name || ''))) || (bookFiles || [])[0];
   const fileSize = formatFileSize(primaryFile?.size);
   const subjectLabels = cleanSubjects(storedMeta?.subjects);
-  const shownExcerpt = displayExcerpt(storedMeta?.excerpt);
+  const shownExcerpt = displayExcerpt(storedMeta?.excerpt, archiveId);
   // Only the facts the archive actually carries: a third of the catalogue has a
   // publisher and half a date, so rows appear per book rather than as blanks.
   const detailRows = [

@@ -17,6 +17,8 @@
  * changing one threshold.
  */
 
+import { WITHHELD_EXCERPTS } from '../data/withheld-excerpts';
+
 const ARABIC_LETTER = /[\u0600-\u06FF]/;
 const LATIN_LETTER = /[A-Za-z]/;
 
@@ -153,11 +155,12 @@ export function trimFrontMatter(text: string): { text: string; dropped: number }
 }
 
 /**
- * The passage to render, or null when the scan's text is too damaged to show.
- * The stored object is never touched.
+ * The passage to render, or null when the scan's text is too damaged to show or
+ * a reader has withheld this book. The stored object is never touched.
  */
-export function displayExcerpt(raw: string | null | undefined): string | null {
+export function displayExcerpt(raw: string | null | undefined, identifier?: string | null): string | null {
   if (!raw) return null;
+  if (identifier && WITHHELD_EXCERPTS[identifier]) return null;
   const tidied = tidyExcerpt(raw);
   if (!tidied) return null;
   const { text } = trimFrontMatter(tidied);

@@ -262,7 +262,7 @@ export default async function BookPage({ params }: Props) {
   const subjectLabels = cleanSubjects(storedMeta?.subjects);
   // The sweep stores what it extracted; what a visitor reads is trimmed to the
   // book's own text and withheld when the scan's words are not words.
-  const shownExcerpt = displayExcerpt(storedMeta?.excerpt);
+  const shownExcerpt = displayExcerpt(storedMeta?.excerpt, archiveId);
   // Only the facts the archive actually carries: a third of the catalogue has a
   // publisher and half a date, so rows appear per book rather than as blanks.
   const detailRows = [

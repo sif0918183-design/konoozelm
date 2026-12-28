@@ -14,6 +14,7 @@ import {
   tidyExcerpt,
   trimFrontMatter
 } from '../src/lib/excerpt-display';
+import { WITHHELD_EXCERPTS } from '../src/data/withheld-excerpts';
 
 let passed = 0;
 let failed = 0;
@@ -111,6 +112,17 @@ check('the passage is not longer than what was stored', Boolean(shown) && shown.
 check('showing it twice changes nothing', displayExcerpt(shown) === shown);
 const tidy = tidyExcerpt('كتاب\u0640\u0640العلم\u200f  في   الفن');
 check('tatweel and bidi marks are dropped', tidy === 'كتابالعلم في الفن', JSON.stringify(tidy));
+
+console.log('the withheld list is a decision, not a guess');
+const withheldIds = Object.keys(WITHHELD_EXCERPTS);
+check('it carries the passages read in the audit', withheldIds.length >= 37, `${withheldIds.length} ids`);
+check(
+  'every entry says what is wrong with it',
+  withheldIds.every((id) => id.trim().length > 0 && !/\s/.test(id) && WITHHELD_EXCERPTS[id].length >= 4)
+);
+const clean = fixture.cases.find((c) => c.label === 'A')!;
+check('a withheld id hides a passage that reads', displayExcerpt(clean.text, withheldIds[0]) === null);
+check('an id that is not withheld does not', displayExcerpt(clean.text, 'not-on-the-list') !== null);
 
 console.log(`\n${passed}/${passed + failed} checks passed`);
 if (failed > 0) process.exit(1);
