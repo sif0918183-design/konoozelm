@@ -12,6 +12,7 @@
  * the request path, so the free plan's egress allowance stays intact.
  */
 
+import { displayExcerpt } from '../src/lib/excerpt-display';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -146,8 +147,10 @@ async function readMeta(archiveId: string): Promise<StoredMeta | null> {
 }
 
 /**
- * A book without an excerpt is normal, so the canary must be one that has it:
- * its absence from the rendered HTML is then a real failure.
+ * A book without an excerpt is normal, so the canary must be one that has one
+ * and that the page will show: the passage is trimmed to the book's own text and
+ * withheld when the scan is debris, so the needle is the displayed text, not the
+ * stored one. Its absence from the rendered HTML is then a real failure.
  */
 async function metaCanary(books: BookRef[]): Promise<{ archiveId: string; excerpt: string }> {
   const override = process.env.PRERENDER_META_CANARY_ID;
@@ -164,10 +167,11 @@ async function metaCanary(books: BookRef[]): Promise<{ archiveId: string; excerp
       lastMiss = `${archiveId} has no stored metadata`;
       continue;
     }
-    if (typeof meta.excerpt === 'string' && meta.excerpt.trim()) {
-      return { archiveId, excerpt: meta.excerpt };
+    const shown = displayExcerpt(meta.excerpt, archiveId);
+    if (shown) {
+      return { archiveId, excerpt: shown };
     }
-    lastMiss = `${archiveId} carries no excerpt`;
+    lastMiss = meta.excerpt ? `${archiveId} carries no excerpt to show` : `${archiveId} carries no excerpt`;
   }
 
   fail(`no canary book with an excerpt could be verified (${lastMiss})`);
@@ -177,7 +181,7 @@ async function metaCanary(books: BookRef[]): Promise<{ archiveId: string; excerp
 async function probeMeta(canary: { archiveId: string; excerpt: string }): Promise<void> {
   const meta = await readMeta(canary.archiveId);
   if (!meta) throw new Error(`canary ${canary.archiveId} disappeared from the source`);
-  if (typeof meta.excerpt !== 'string' || !meta.excerpt.trim()) {
+  if (!displayExcerpt(meta.excerpt, canary.archiveId)) {
     throw new Error(`canary ${canary.archiveId} lost its excerpt`);
   }
 }
