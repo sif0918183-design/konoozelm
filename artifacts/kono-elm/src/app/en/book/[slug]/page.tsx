@@ -7,6 +7,7 @@ import { getCategories, getBookByArchiveId, getRelatedBooks, getBooksByAuthor, g
 import type { StoredBookMeta } from '@/lib/book-meta';
 import { cleanSubjects, formatFileSize } from '@/lib/book-details';
 import { getBookDetails, getBookFiles, getStoredBookMeta, bookFromStoredMeta } from '@/lib/archive-api';
+import { displayExcerpt } from '@/lib/excerpt-display';
 import BookCard from '@/components/BookCard';
 
 export const revalidate = 604800; // a stored book does not change
@@ -269,6 +270,7 @@ export default async function EnglishBookPage({ params }: Props) {
     (bookFiles || []).find((file) => /\.pdf$/i.test(String(file.name || ''))) || (bookFiles || [])[0];
   const fileSize = formatFileSize(primaryFile?.size);
   const subjectLabels = cleanSubjects(storedMeta?.subjects);
+  const shownExcerpt = displayExcerpt(storedMeta?.excerpt, archiveId);
   // Only the facts the archive actually carries: a third of the catalogue has a
   // publisher and half a date, so rows appear per book rather than as blanks.
   const detailRows = [
@@ -490,11 +492,11 @@ export default async function EnglishBookPage({ params }: Props) {
 
               {/* The scanned opening: unique text, and the only part of this page
                   a search engine cannot find on a thousand sibling pages. */}
-              {storedMeta?.excerpt ? (
+              {shownExcerpt ? (
                 <section className="pt-8 border-t border-gray-100">
                   <h2 className="text-2xl font-bold text-gray-900 mb-4">{'From the Book'}</h2>
                   <blockquote className="rounded-xl bg-primary-50/40 py-5 px-5 text-lg leading-loose text-gray-800 border-l-4 border-gold-500">
-                    {storedMeta.excerpt}
+                    {shownExcerpt}
                     <span className="text-gray-400"> …</span>
                   </blockquote>
                 </section>
