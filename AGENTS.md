@@ -34,9 +34,9 @@ Working notes for agents in this repository. Keep it short and factual.
 `src/lib/ads.ts` holds the Adsterra native banner config (zone key + script
 URL). A native zone renders into `#container-<key>` and the script fills one
 container per document, so **one zone shows one ad at a time** no matter how
-many slots the page declares. Extra zones are listed in
-`NEXT_PUBLIC_ADSTERRA_NATIVE_ZONES` (`[{"key":"…","src":"…"}]` or
-`key|src,key|src`); each zone then fills another slot in priority order.
+many slots the page declares. Six zones ship in that file, in priority order
+(the first one feeds the most important slot). `NEXT_PUBLIC_ADSTERRA_NATIVE_ZONES`
+(`[{"key":"…","src":"…"}]` or `key|src,key|src`) replaces the shipped list.
 
 - `AdSlot` (`src/components/ads/AdSlot.tsx`) is the only placement component.
   Props: `slot` (unique id), `priority`, `variant`, optional `title`,
@@ -52,13 +52,18 @@ many slots the page declares. Extra zones are listed in
 - The script is injected 250 ms after the container exists, so the mount burst
   settles first. An empty slot (ad blocker, unsold zone) hides itself after
   ten seconds instead of leaving a framed hole.
-- Slots per page: home `home-top, home-mid, home-bottom` plus one per ten covers in the
-  featured and search grids; sections `section-top, section-row-N, section-bottom` (every ten
-  books); book pages `book-inline` (below the description, priority 90),
-  `book-sidebar` (65), `book-mid` (50), `book-related` (45); the download
-  dialog `download-modal` (900, its own "إعلانات راعية" heading); the reader
-  `reader-interstitial` (1000) and `reader-inline` (20); static pages
-  `static-top/bottom`.
+- Slots per page, with priority and the ceiling the page is allowed to reach:
+  - home `home-top` (85), `home-mid` (90), one row ad after the tenth cover of
+    the featured or search grid (74) and `home-bottom` (60) — four at most;
+  - sections `section-top` (85), rows after the tenth and twentieth book
+    (74/73) and `section-bottom` (65) — four at most;
+  - book `book-inline` (90, below the description), `book-sidebar` (65) and
+    `book-related` (45) — three at most;
+  - download dialog `download-modal` (900, its own "إعلانات راعية" heading);
+    reader `reader-interstitial` (1000) and `reader-inline` (20); static pages
+    `static-top` (40) and `static-bottom` (20).
+  Raise a ceiling by moving a grid cap (`index < 10`) or a priority, not by
+  adding another `<AdSlot>`: past the zone count the extra slots stay empty.
 - `ReaderAdOverlay` covers the reader for `NEXT_PUBLIC_READER_AD_SECONDS` (6)
   on open with a countdown and a skip button after two seconds, then closes
   itself; `sessionStorage` suppresses it for 90 s. It stays mounted across the

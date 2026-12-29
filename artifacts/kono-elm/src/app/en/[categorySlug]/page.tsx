@@ -145,7 +145,7 @@ export default async function EnglishCategoryPage({ params, searchParams }: Prop
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-8">
-        <AdSlot slot="section-top" priority={60} variant="wide" className="mb-6" />
+        <AdSlot slot="section-top" priority={85} variant="wide" className="mb-6" />
 
         <div className="mb-5 flex items-center justify-between gap-3">
           <h2 className="font-amiri text-lg font-bold text-primary-900 md:text-xl">Books in this section</h2>
@@ -179,10 +179,10 @@ export default async function EnglishCategoryPage({ params, searchParams }: Prop
                     ]}
                   />
                 </div>
-                {(index + 1) % 10 === 0 && (
+                {(index + 1) % 10 === 0 && index < 20 && (
                   <AdSlot
                     slot={`section-row-${index}`}
-                    priority={70}
+                    priority={index < 10 ? 74 : 73}
                     variant="wide"
                     className="col-span-full my-0"
                   />
@@ -199,7 +199,7 @@ export default async function EnglishCategoryPage({ params, searchParams }: Prop
           </div>
         )}
 
-        <AdSlot slot="section-bottom" priority={40} variant="wide" className="mt-12" />
+        <AdSlot slot="section-bottom" priority={65} variant="wide" className="mt-12" />
         {totalPages > 1 && (
           <nav className="mt-10 flex items-center justify-center gap-3" aria-label="pagination">
             {page > 1 ? (

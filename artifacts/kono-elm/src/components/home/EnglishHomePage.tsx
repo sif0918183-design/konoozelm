@@ -204,7 +204,7 @@ export default function EnglishHomePage({ initialCategories = [], initialFeature
       {/* Results Section */}
       <main className="max-w-7xl mx-auto px-4 mt-8 relative z-20 pb-20">
 
-        <AdSlot slot="home-top" priority={60} variant="wide" />
+        <AdSlot slot="home-top" priority={85} variant="wide" />
 
         {/* Recent Books (Always visible if exists) */}
         {!hasSearched && !isLoading && (
@@ -242,8 +242,13 @@ export default function EnglishHomePage({ initialCategories = [], initialFeature
                         }
                       ]}
                     />
-                    {(index + 1) % 10 === 0 && (
-                      <AdSlot slot={`home-featured-${index}`} priority={70} variant="wide" className="col-span-full my-0" />
+                    {(index + 1) % 10 === 0 && index < 10 && (
+                      <AdSlot
+                        slot={`home-featured-${index}`}
+                        priority={index < 10 ? 74 : 73}
+                        variant="wide"
+                        className="col-span-full my-0"
+                      />
                     )}
                   </Fragment>
                 );
@@ -397,7 +402,7 @@ export default function EnglishHomePage({ initialCategories = [], initialFeature
           </div>
         )}
 
-        <AdSlot slot="home-bottom" priority={40} variant="wide" className="mt-12" />
+        <AdSlot slot="home-bottom" priority={60} variant="wide" className="mt-12" />
       </main>
 
       <Footer lang="en" />

@@ -213,7 +213,7 @@ export default function Home({ initialCategories = [], initialFeaturedBooks = []
       {/* Results Section */}
       <main className="max-w-7xl mx-auto px-4 mt-8 relative z-20 pb-20">
 
-        <AdSlot slot="home-top" priority={60} variant="wide" />
+        <AdSlot slot="home-top" priority={85} variant="wide" />
 
         {/* Recent Books (Always visible if exists) */}
         {!hasSearched && !isLoading && (
@@ -250,8 +250,13 @@ export default function Home({ initialCategories = [], initialFeaturedBooks = []
                         }
                       ]}
                     />
-                    {(index + 1) % 10 === 0 && (
-                      <AdSlot slot={`home-featured-${index}`} priority={70} variant="wide" className="col-span-full my-0" />
+                    {(index + 1) % 10 === 0 && index < 10 && (
+                      <AdSlot
+                        slot={`home-featured-${index}`}
+                        priority={index < 10 ? 74 : 73}
+                        variant="wide"
+                        className="col-span-full my-0"
+                      />
                     )}
                   </Fragment>
                 );
@@ -363,8 +368,13 @@ export default function Home({ initialCategories = [], initialFeaturedBooks = []
             {books.map((book, index) => (
               <Fragment key={book.identifier}>
                 <BookCard book={book} />
-                {(index + 1) % 10 === 0 && (
-                  <AdSlot slot={`home-results-${index}`} priority={70} variant="wide" className="col-span-full my-0" />
+                {(index + 1) % 10 === 0 && index < 10 && (
+                  <AdSlot
+                    slot={`home-results-${index}`}
+                    priority={index < 10 ? 74 : 73}
+                    variant="wide"
+                    className="col-span-full my-0"
+                  />
                 )}
               </Fragment>
             ))}
@@ -410,7 +420,7 @@ export default function Home({ initialCategories = [], initialFeaturedBooks = []
           </div>
         )}
 
-        <AdSlot slot="home-bottom" priority={40} variant="wide" className="mt-12" />
+        <AdSlot slot="home-bottom" priority={60} variant="wide" className="mt-12" />
       </main>
 
       <Footer lang="ar" />

@@ -16,10 +16,19 @@ export interface AdZone {
   src: string;
 }
 
-const DEFAULT_NATIVE_ZONE: AdZone = {
-  key: '17b6b0643dfbdfa818ed3b6b64955569',
-  src: 'https://bauval.org/21/17b6b0643dfbdfa818ed3b6b64955569',
-};
+/**
+ * The zones the site ships with. The first one feeds the most important slot of
+ * a page, the next one the second, and so on, so the order is the order of
+ * priority, not of appearance.
+ */
+const DEFAULT_NATIVE_ZONES: AdZone[] = [
+  { key: '838e1e76c3f7ff0764960ef4dde3f1fa', src: 'https://bauval.org/21/838e1e76c3f7ff0764960ef4dde3f1fa' },
+  { key: '6228a2da0e11c68095dcd295e6e07aae', src: 'https://bauval.org/21/6228a2da0e11c68095dcd295e6e07aae' },
+  { key: '530f28fb7d6de19c1e57d12445895ef5', src: 'https://bauval.org/21/530f28fb7d6de19c1e57d12445895ef5' },
+  { key: 'e932f48f75ddb79754777632c48724ef', src: 'https://bauval.org/21/e932f48f75ddb79754777632c48724ef' },
+  { key: 'a274290ba33f3925ca01ec043af18c3b', src: 'https://bauval.org/21/a274290ba33f3925ca01ec043af18c3b' },
+  { key: '17b6b0643dfbdfa818ed3b6b64955569', src: 'https://bauval.org/21/17b6b0643dfbdfa818ed3b6b64955569' },
+];
 
 function parseZones(raw: string | undefined): AdZone[] {
   if (!raw) return [];
@@ -59,7 +68,7 @@ function parseZones(raw: string | undefined): AdZone[] {
 const configuredZones = parseZones(process.env.NEXT_PUBLIC_ADSTERRA_NATIVE_ZONES);
 
 export const adZones: AdZone[] =
-  configuredZones.length > 0 ? configuredZones : [DEFAULT_NATIVE_ZONE];
+  configuredZones.length > 0 ? configuredZones : DEFAULT_NATIVE_ZONES;
 
 export const adsEnabled = process.env.NEXT_PUBLIC_ADS_ENABLED !== 'false';
 

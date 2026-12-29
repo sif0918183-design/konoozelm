@@ -505,8 +505,6 @@ export default async function BookPage({ params }: Props) {
                 </div>
               </section>
 
-              <AdSlot slot="book-mid" priority={50} variant="inline" />
-
               {/* Internal Linking: Related Content */}
               {relatedBooks.length > 0 && (
                 <section className="pt-12 border-t border-gray-100">
