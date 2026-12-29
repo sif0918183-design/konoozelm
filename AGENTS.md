@@ -49,9 +49,14 @@ many slots the page declares. Six zones ship in that file, in priority order
   zone is re-offered to the highest-priority waiting one and the script runs
   again for the new container — that is how the page ad comes back after the
   download dialog closes.
-- The script is injected 250 ms after the container exists, so the mount burst
-  settles first. An empty slot (ad blocker, unsold zone) hides itself after
-  ten seconds instead of leaving a framed hole.
+- The script is injected only once the slot is within 800 px of the viewport,
+  then 250 ms later so the mount burst settles first, and the intersection is
+  re-measured after 400 ms because a page whose books arrive late reports every
+  slot near the top for a moment. An ad below the fold therefore costs nothing
+  until the reader scrolls, which keeps LCP and TBT clean; the empty-state
+  timeout runs from the injection, not from mount. An empty slot (ad blocker,
+  unsold zone) hides itself ten seconds after its script ran instead of leaving
+  a framed hole.
 - Slots per page, with priority and the ceiling the page is allowed to reach:
   - home `home-top` (85), `home-mid` (90), one row ad after the tenth cover of
     the featured or search grid (74) and `home-bottom` (60) — four at most;

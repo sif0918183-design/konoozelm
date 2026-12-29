@@ -80,35 +80,74 @@ export default function AdSlot({
   useEffect(() => {
     if (!zone) return;
     const host = hostRef.current;
-    if (!host) return;
+    const section = slotRef.current;
+    if (!host || !section) return;
 
     setStatus(host.childElementCount > 0 ? 'filled' : 'pending');
 
-    // The slots on a page settle their zones during the first commit; injecting
-    // immediately would let the script fill a container that a higher-priority
-    // slot takes over a frame later, and the zone only fills once.
-    const injectTimer = window.setTimeout(() => {
-      void ensureZoneScript(zone, host);
-    }, 250);
+    let emptyTimer = 0;
+    let injectTimer = 0;
+    let injected = false;
 
-    // An ad blocker or an unsold zone leaves the container empty; an empty
-    // frame with a border reads as a broken page, so the slot hides itself.
-    const timer = window.setTimeout(() => {
-      if (host.childElementCount === 0) setStatus('empty');
-    }, AD_EMPTY_TIMEOUT_MS);
+    const inject = () => {
+      if (injected) return;
+      injected = true;
 
-    const observer = new MutationObserver(() => {
+      // The slots on a page settle their zones during the first commit;
+      // injecting immediately would let the script fill a container that a
+      // higher-priority slot takes over a frame later, and a zone fills once.
+      injectTimer = window.setTimeout(() => {
+        void ensureZoneScript(zone, host);
+
+        // An ad blocker or an unsold zone leaves the container empty; an empty
+        // frame with a border reads as a broken page, so the slot hides itself.
+        emptyTimer = window.setTimeout(() => {
+          if (host.childElementCount === 0) setStatus('empty');
+        }, AD_EMPTY_TIMEOUT_MS);
+      }, 250);
+    };
+
+    const fillObserver = new MutationObserver(() => {
       if (host.childElementCount === 0) return;
+      window.clearTimeout(emptyTimer);
       setStatus('filled');
       markZoneRendered(zone.key);
-      window.clearTimeout(timer);
-      observer.disconnect();
+      fillObserver.disconnect();
     });
-    observer.observe(host, { childList: true, subtree: true });
+    fillObserver.observe(host, { childList: true, subtree: true });
+
+    // Nothing is requested until the slot is within a screen of the viewport.
+    // An ad below the fold cannot be seen, so fetching it early only costs the
+    // page its LCP and TBT (the numbers that decide the search ranking the
+    // traffic comes from). A page whose content arrives late reports every
+    // slot near the top for a moment, so an intersection is re-measured before
+    // it counts.
+    const nearViewport = () => {
+      const rect = section.getBoundingClientRect();
+      const margin = 800;
+      return rect.height > 0 && rect.top <= window.innerHeight + margin && rect.bottom >= -margin;
+    };
+
+    let confirmTimer = 0;
+    const viewportObserver = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        window.clearTimeout(confirmTimer);
+        confirmTimer = window.setTimeout(() => {
+          if (!nearViewport()) return;
+          viewportObserver.disconnect();
+          inject();
+        }, 400);
+      },
+      { rootMargin: '800px 0px', threshold: 0 }
+    );
+    viewportObserver.observe(section);
 
     return () => {
-      observer.disconnect();
-      window.clearTimeout(timer);
+      fillObserver.disconnect();
+      viewportObserver.disconnect();
+      window.clearTimeout(confirmTimer);
+      window.clearTimeout(emptyTimer);
       window.clearTimeout(injectTimer);
     };
   }, [zone]);
