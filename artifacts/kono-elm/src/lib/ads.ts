@@ -1,0 +1,84 @@
+/**
+ * Adsterra native banner configuration.
+ *
+ * A native banner zone renders into `#container-<key>` and the script it ships
+ * fills a single container per document, so one zone = one placement per page.
+ * More placements mean more zones: list them (as JSON) in
+ * NEXT_PUBLIC_ADSTERRA_NATIVE_ZONES and every ad slot on the page fills in
+ * priority order. `AdSlot` hides itself when no zone is left, so a page with a
+ * single zone shows one ad and no empty frames.
+ */
+
+export interface AdZone {
+  /** Adsterra zone key, also the suffix of the container id. */
+  key: string;
+  /** Script URL that ships the zone. */
+  src: string;
+}
+
+const DEFAULT_NATIVE_ZONE: AdZone = {
+  key: '17b6b0643dfbdfa818ed3b6b64955569',
+  src: 'https://bauval.org/21/17b6b0643dfbdfa818ed3b6b64955569',
+};
+
+function parseZones(raw: string | undefined): AdZone[] {
+  if (!raw) return [];
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+
+  const candidates: unknown[] = [];
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) candidates.push(...parsed);
+    } catch {
+      return [];
+    }
+  } else {
+    candidates.push(...trimmed.split(','));
+  }
+
+  const zones: AdZone[] = [];
+  candidates.forEach((entry) => {
+    if (typeof entry === 'string') {
+      const [key, src] = entry.split('|').map((part) => part.trim());
+      if (key && src) zones.push({ key, src });
+      return;
+    }
+    if (entry && typeof entry === 'object') {
+      const record = entry as Record<string, unknown>;
+      const key = typeof record.key === 'string' ? record.key.trim() : '';
+      const src = typeof record.src === 'string' ? record.src.trim() : '';
+      if (key && src && !zones.some((zone) => zone.key === key)) zones.push({ key, src });
+    }
+  });
+
+  return zones;
+}
+
+const configuredZones = parseZones(process.env.NEXT_PUBLIC_ADSTERRA_NATIVE_ZONES);
+
+export const adZones: AdZone[] =
+  configuredZones.length > 0 ? configuredZones : [DEFAULT_NATIVE_ZONE];
+
+export const adsEnabled = process.env.NEXT_PUBLIC_ADS_ENABLED !== 'false';
+
+/** How long the pre-reader interstitial stays on screen. */
+export const readerAdSeconds = (() => {
+  const value = Number(process.env.NEXT_PUBLIC_READER_AD_SECONDS);
+  return Number.isFinite(value) && value >= 0 && value <= 30 ? value : 6;
+})();
+
+/** A slot that is still empty after this long is an unsold/blocked ad: hide it. */
+export const AD_EMPTY_TIMEOUT_MS = 10_000;
+
+export function adOrigin(zone: AdZone): string {
+  try {
+    return new URL(zone.src).origin;
+  } catch {
+    return '';
+  }
+}
+
+/** Origin to preconnect to before a banner is requested. */
+export const adHost = adZones.length > 0 ? adOrigin(adZones[0]) : '';

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { Fragment, useState, useCallback, useEffect, useRef } from 'react';
 import { Search, BookOpen, Download, Loader2, AlertCircle, ArrowLeft, Globe } from 'lucide-react';
 import { searchBooks, type Book } from '@/lib/archive-api';
 import BookCard from '@/components/BookCard';
@@ -11,7 +11,7 @@ import Link from 'next/link';
 import SiteHeader from '@/components/SiteHeader';
 import Logo from '@/components/Logo';
 import Footer from '@/components/Footer';
-import AdverticaAd from '@/components/AdverticaAd';
+import AdSlot from '@/components/ads/AdSlot';
 import { SeoBook } from '@/lib/seo-data';
 import { getShortSlug } from '@/lib/slug-utils';
 
@@ -204,6 +204,8 @@ export default function EnglishHomePage({ initialCategories = [], initialFeature
       {/* Results Section */}
       <main className="max-w-7xl mx-auto px-4 mt-8 relative z-20 pb-20">
 
+        <AdSlot slot="home-top" priority={60} variant="wide" />
+
         {/* Recent Books (Always visible if exists) */}
         {!hasSearched && !isLoading && (
           <div className="mb-12">
@@ -221,25 +223,29 @@ export default function EnglishHomePage({ initialCategories = [], initialFeature
               {initialFeaturedBooks.map((book, index) => {
                 const deterministicSlug = book.new_slug || getShortSlug(book.title, book.archiveId, 'en');
                 return (
-                  <BookCard
-                    key={book.archiveId}
-                    lang="en"
-                    book={{
-                      identifier: book.archiveId,
-                      title: book.title,
-                      author: book.author,
-                      previewLink: `https://archive.org/details/${book.archiveId}`,
-                      coverImage: `/thumb/${book.archiveId}`,
-                    }}
-                    eager={index < 2}
-                    initialSeoSlug={deterministicSlug}
-                    initialFiles={[
-                      {
-                        name: book.title,
-                        url: `https://archive.org/download/${book.archiveId}/${book.archiveId}.pdf`
-                      }
-                    ]}
-                  />
+                  <Fragment key={book.archiveId}>
+                    <BookCard
+                      lang="en"
+                      book={{
+                        identifier: book.archiveId,
+                        title: book.title,
+                        author: book.author,
+                        previewLink: `https://archive.org/details/${book.archiveId}`,
+                        coverImage: `/thumb/${book.archiveId}`,
+                      }}
+                      eager={index < 2}
+                      initialSeoSlug={deterministicSlug}
+                      initialFiles={[
+                        {
+                          name: book.title,
+                          url: `https://archive.org/download/${book.archiveId}/${book.archiveId}.pdf`
+                        }
+                      ]}
+                    />
+                    {(index + 1) % 10 === 0 && (
+                      <AdSlot slot={`home-featured-${index}`} priority={70} variant="wide" className="col-span-full my-0" />
+                    )}
+                  </Fragment>
                 );
               })}
             </div>
@@ -276,13 +282,8 @@ export default function EnglishHomePage({ initialCategories = [], initialFeature
           </div>
         )}
 
-        {/* Mid-Page Ad Placement - 3 Ads Row for Desktop */}
         {!hasSearched && !isLoading && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 my-8">
-            <AdverticaAd className="my-0" />
-            <AdverticaAd className="my-0 hidden md:flex" />
-            <AdverticaAd className="my-0 hidden md:flex" />
-          </div>
+          <AdSlot slot="home-mid" priority={90} variant="wide" />
         )}
 
         {/* General Library Sections */}
@@ -396,12 +397,7 @@ export default function EnglishHomePage({ initialCategories = [], initialFeature
           </div>
         )}
 
-        {/* Bottom Ad Placement - 3 Ads Row for Desktop */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-12">
-          <AdverticaAd className="my-0" />
-          <AdverticaAd className="my-0 hidden md:flex" />
-          <AdverticaAd className="my-0 hidden md:flex" />
-        </div>
+        <AdSlot slot="home-bottom" priority={40} variant="wide" className="mt-12" />
       </main>
 
       <Footer lang="en" />

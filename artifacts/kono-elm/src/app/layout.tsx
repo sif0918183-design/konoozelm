@@ -3,7 +3,6 @@ import { Tajawal, Amiri, Inter } from 'next/font/google';
 import './globals.css';
 import PWAInstallPrompt from '@/components/PWAInstallPrompt';
 import DonationWidget from '@/components/DonationWidget';
-import AdsterraSocialBar from '@/components/AdsterraSocialBar';
 import LanguageRedirector from '@/components/LanguageRedirector';
 import DocumentLanguageSetter from '@/components/DocumentLanguageSetter';
 import { Analytics } from "@vercel/analytics/react";
@@ -75,7 +74,6 @@ export default function RootLayout({
         {children}
         <PWAInstallPrompt />
         <DonationWidget lang="ar" />
-        <AdsterraSocialBar />
         <Analytics />
         <script
           dangerouslySetInnerHTML={{

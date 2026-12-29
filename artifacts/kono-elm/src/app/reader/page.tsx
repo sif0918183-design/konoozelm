@@ -19,7 +19,8 @@ import { cn } from '@/lib/utils';
 import { addToRecentBooks } from '@/lib/recent-books';
 import { optimizeArchiveUrl } from '@/lib/archive-utils';
 import { getCachedPDF } from '@/lib/pdf-cache';
-import AdverticaAd from '@/components/AdverticaAd';
+import AdSlot from '@/components/ads/AdSlot';
+import ReaderAdOverlay from '@/components/ads/ReaderAdOverlay';
 
 // CDN for PDF.js
 const PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
@@ -397,137 +398,140 @@ function ReaderContent() {
     localStorage.setItem('nightMode', newMode.toString());
   };
 
-  if (isLoading) {
+  if (isLoading || error) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-creamy-50" dir={isEnglish ? 'ltr' : 'rtl'}>
-        <Loader2 className="w-12 h-12 text-primary-900 animate-spin mb-4" />
-        <p className="text-primary-900 font-bold text-lg animate-pulse">{t.loading_book}</p>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-creamy-50 p-4 text-center" dir={isEnglish ? 'ltr' : 'rtl'}>
-        <div className="bg-white p-8 rounded-3xl shadow-xl max-w-md border border-red-100">
-          <AlertCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-gray-800 mb-2">{t.sorry_error}</h2>
-          <p className="text-gray-600 mb-6">{error}</p>
-
-          <div className="flex flex-col gap-3">
-            <button
-              onClick={() => window.location.reload()}
-              className="flex items-center justify-center gap-2 w-full bg-primary-900 text-white font-bold py-3 rounded-xl hover:bg-primary-800 transition-colors"
-            >
-              <RefreshCw className="w-4 h-4" />
-              {isEnglish ? 'Try Again' : 'حاول مرة أخرى'}
-            </button>
-
-            <button
-              onClick={() => router.back()}
-              className="w-full text-gray-500 font-bold py-2 text-sm"
-            >
-              {t.back_to_home}
-            </button>
+      <>
+        {!error && <ReaderAdOverlay />}
+        {isLoading ? (
+          <div className="flex flex-col items-center justify-center min-h-screen bg-creamy-50" dir={isEnglish ? 'ltr' : 'rtl'}>
+            <Loader2 className="w-12 h-12 text-primary-900 animate-spin mb-4" />
+            <p className="text-primary-900 font-bold text-lg animate-pulse">{t.loading_book}</p>
           </div>
-        </div>
-      </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center min-h-screen bg-creamy-50 p-4 text-center" dir={isEnglish ? 'ltr' : 'rtl'}>
+            <div className="bg-white p-8 rounded-3xl shadow-xl max-w-md border border-red-100">
+              <AlertCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
+              <h2 className="text-2xl font-bold text-gray-800 mb-2">{t.sorry_error}</h2>
+              <p className="text-gray-600 mb-6">{error}</p>
+
+              <div className="flex flex-col gap-3">
+                <button
+                  onClick={() => window.location.reload()}
+                  className="flex items-center justify-center gap-2 w-full bg-primary-900 text-white font-bold py-3 rounded-xl hover:bg-primary-800 transition-colors"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  {isEnglish ? 'Try Again' : 'حاول مرة أخرى'}
+                </button>
+
+                <button
+                  onClick={() => router.back()}
+                  className="w-full text-gray-500 font-bold py-2 text-sm"
+                >
+                  {t.back_to_home}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </>
     );
   }
 
   return (
-    <div className={cn(
-      "min-h-screen transition-colors duration-300",
-      isNightMode ? "bg-slate-950 text-slate-200" : "bg-creamy-100 text-slate-900"
-    )}>
-      <header className={cn(
-        "fixed top-0 left-0 right-0 z-50 h-16 flex items-center justify-between px-4 shadow-md backdrop-blur-md",
-        isNightMode ? "bg-slate-900/90 border-slate-800" : "bg-white/90 border-slate-200"
+    <>
+      <ReaderAdOverlay />
+      <div className={cn(
+        "min-h-screen transition-colors duration-300",
+        isNightMode ? "bg-slate-950 text-slate-200" : "bg-creamy-100 text-slate-900"
       )}>
-        <div className="flex items-center gap-4">
-          <button
-            onClick={() => router.back()}
-            className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors"
-            title={t.back}
-          >
-            <ArrowRight className={`w-5 h-5 ${isEnglish ? 'rotate-180' : ''}`} />
-          </button>
-          <h1 className="font-bold text-sm md:text-base truncate max-w-[150px] md:max-w-md" title={bookTitle}>
-            {bookTitle}
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-2 md:gap-4">
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1 shadow-inner">
+        <header className={cn(
+          "fixed top-0 left-0 right-0 z-50 h-16 flex items-center justify-between px-4 shadow-md backdrop-blur-md",
+          isNightMode ? "bg-slate-900/90 border-slate-800" : "bg-white/90 border-slate-200"
+        )}>
+          <div className="flex items-center gap-4">
             <button
-              onClick={() => setScale(s => Math.max(0.5, s - 0.2))}
-              className="p-2 hover:bg-white dark:hover:bg-slate-700 rounded-lg transition-all active:scale-90"
-              title={isEnglish ? 'Zoom Out' : 'تصغير'}
+              onClick={() => router.back()}
+              className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors"
+              title={t.back}
             >
-              <ZoomOut className="w-4 h-4" />
+              <ArrowRight className={`w-5 h-5 ${isEnglish ? 'rotate-180' : ''}`} />
             </button>
-            <span className="text-[11px] font-bold w-10 text-center">{Math.round(scale * 100)}%</span>
-            <button
-              onClick={() => setScale(s => Math.min(3, s + 0.2))}
-              className="p-2 hover:bg-white dark:hover:bg-slate-700 rounded-lg transition-all active:scale-90"
-              title={isEnglish ? 'Zoom In' : 'تكبير'}
-            >
-              <ZoomIn className="w-4 h-4" />
-            </button>
+            <h1 className="font-bold text-sm md:text-base truncate max-w-[150px] md:max-w-md" title={bookTitle}>
+              {bookTitle}
+            </h1>
           </div>
 
-          <div className="hidden sm:flex items-center gap-2 px-4 py-2 bg-primary-900 text-white rounded-xl text-xs font-black shadow-lg border border-primary-800">
-            <span className="min-w-[1.5rem] text-center">{pageNum}</span>
-            <span className="opacity-40 text-[10px]">/</span>
-            <span className="opacity-70">{numPages}</span>
-          </div>
-
-          <button
-            onClick={toggleNightMode}
-            className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors"
-            title={t.night_mode}
-          >
-            {isNightMode ? <Sun className="w-5 h-5 text-yellow-400" /> : <Moon className="w-5 h-5" />}
-          </button>
-
-          <a
-            href={`/api/download?url=${encodeURIComponent(pdfUrl!)}&filename=${encodeURIComponent(bookTitle)}.pdf`}
-            className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors"
-            title={t.download_pdf}
-          >
-            <Download className="w-5 h-5" />
-          </a>
-        </div>
-      </header>
-
-      <main className="pt-24 pb-12 px-4 flex flex-col items-center">
-        {/* Top Ad Placement in Reader */}
-        <AdverticaAd className="mb-6 max-w-5xl" />
-
-        <div className="w-full max-w-5xl">
-          {Array.from({ length: numPages }, (_, i) => (
-            <div key={i + 1} id={`page-${i + 1}`}>
-              <PageItem
-                pageNumber={i + 1}
-                pdf={pdf}
-                identifier={identifier}
-                scale={scale}
-                isNightMode={isNightMode}
-                onVisible={onPageVisible}
-              />
+          <div className="flex items-center gap-2 md:gap-4">
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1 shadow-inner">
+              <button
+                onClick={() => setScale(s => Math.max(0.5, s - 0.2))}
+                className="p-2 hover:bg-white dark:hover:bg-slate-700 rounded-lg transition-all active:scale-90"
+                title={isEnglish ? 'Zoom Out' : 'تصغير'}
+              >
+                <ZoomOut className="w-4 h-4" />
+              </button>
+              <span className="text-[11px] font-bold w-10 text-center">{Math.round(scale * 100)}%</span>
+              <button
+                onClick={() => setScale(s => Math.min(3, s + 0.2))}
+                className="p-2 hover:bg-white dark:hover:bg-slate-700 rounded-lg transition-all active:scale-90"
+                title={isEnglish ? 'Zoom In' : 'تكبير'}
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
             </div>
-          ))}
-        </div>
-      </main>
 
-      <div className="fixed bottom-6 right-6 sm:hidden z-50">
-        <div className="bg-primary-900 text-white px-4 py-2 rounded-full shadow-2xl font-bold text-sm flex items-center gap-2 border-2 border-white/20 backdrop-blur-sm">
-          <span>{pageNum}</span>
-          <span className="opacity-50 text-xs">/</span>
-          <span className="opacity-80 text-xs">{numPages}</span>
+            <div className="hidden sm:flex items-center gap-2 px-4 py-2 bg-primary-900 text-white rounded-xl text-xs font-black shadow-lg border border-primary-800">
+              <span className="min-w-[1.5rem] text-center">{pageNum}</span>
+              <span className="opacity-40 text-[10px]">/</span>
+              <span className="opacity-70">{numPages}</span>
+            </div>
+
+            <button
+              onClick={toggleNightMode}
+              className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors"
+              title={t.night_mode}
+            >
+              {isNightMode ? <Sun className="w-5 h-5 text-yellow-400" /> : <Moon className="w-5 h-5" />}
+            </button>
+
+            <a
+              href={`/api/download?url=${encodeURIComponent(pdfUrl!)}&filename=${encodeURIComponent(bookTitle)}.pdf`}
+              className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors"
+              title={t.download_pdf}
+            >
+              <Download className="w-5 h-5" />
+            </a>
+          </div>
+        </header>
+
+        <main className="pt-24 pb-12 px-4 flex flex-col items-center">
+          <AdSlot slot="reader-inline" priority={20} variant="wide" className="mb-6 max-w-5xl" />
+
+          <div className="w-full max-w-5xl">
+            {Array.from({ length: numPages }, (_, i) => (
+              <div key={i + 1} id={`page-${i + 1}`}>
+                <PageItem
+                  pageNumber={i + 1}
+                  pdf={pdf}
+                  identifier={identifier}
+                  scale={scale}
+                  isNightMode={isNightMode}
+                  onVisible={onPageVisible}
+                />
+              </div>
+            ))}
+          </div>
+        </main>
+
+        <div className="fixed bottom-6 right-6 sm:hidden z-50">
+          <div className="bg-primary-900 text-white px-4 py-2 rounded-full shadow-2xl font-bold text-sm flex items-center gap-2 border-2 border-white/20 backdrop-blur-sm">
+            <span>{pageNum}</span>
+            <span className="opacity-50 text-xs">/</span>
+            <span className="opacity-80 text-xs">{numPages}</span>
+          </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 

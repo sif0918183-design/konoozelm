@@ -29,6 +29,48 @@ re-renders that many already-stored pages, and the daily job uses 150.
 
 Working notes for agents in this repository. Keep it short and factual.
 
+## Ads: one native zone, many slots
+
+`src/lib/ads.ts` holds the Adsterra native banner config (zone key + script
+URL). A native zone renders into `#container-<key>` and the script fills one
+container per document, so **one zone shows one ad at a time** no matter how
+many slots the page declares. Extra zones are listed in
+`NEXT_PUBLIC_ADSTERRA_NATIVE_ZONES` (`[{"key":"…","src":"…"}]` or
+`key|src,key|src`); each zone then fills another slot in priority order.
+
+- `AdSlot` (`src/components/ads/AdSlot.tsx`) is the only placement component.
+  Props: `slot` (unique id), `priority`, `variant`, optional `title`,
+  `showLabel`. It renders nothing on the server, so stored R2 pages carry no ad
+  markup and the client adds it after hydration.
+- `src/lib/ad-slots.ts` hands zones to slots, first come first served. A more
+  important slot takes a zone from a less important one only while that ad is
+  off-screen, or when the taker is a dialog (`overlay`): a dialog covers the
+  page, so the borrowed ad is not on screen anyway. When a slot unmounts its
+  zone is re-offered to the highest-priority waiting one and the script runs
+  again for the new container — that is how the page ad comes back after the
+  download dialog closes.
+- The script is injected 250 ms after the container exists, so the mount burst
+  settles first. An empty slot (ad blocker, unsold zone) hides itself after
+  ten seconds instead of leaving a framed hole.
+- Slots per page: home `home-top, home-mid, home-bottom` plus one per ten covers in the
+  featured and search grids; sections `section-top, section-row-N, section-bottom` (every ten
+  books); book pages `book-inline` (below the description, priority 90),
+  `book-sidebar` (65), `book-mid` (50), `book-related` (45); the download
+  dialog `download-modal` (900, its own "إعلانات راعية" heading); the reader
+  `reader-interstitial` (1000) and `reader-inline` (20); static pages
+  `static-top/bottom`.
+- `ReaderAdOverlay` covers the reader for `NEXT_PUBLIC_READER_AD_SECONDS` (6)
+  on open with a countdown and a skip button after two seconds, then closes
+  itself; `sessionStorage` suppresses it for 90 s. It stays mounted across the
+  loading → ready swap, because remounting would re-register the slot and the
+  script would never fill the new container.
+- `NEXT_PUBLIC_ADS_ENABLED=false` disables every placement (useful for
+  Lighthouse runs). `adHost` preconnects the ad origin from the download
+  dialog.
+- These components only run in the browser, so a change to them needs a
+  prerender refresh (`refresh=9500` on the next deploy) like any other UI
+  change, otherwise the stored pages keep the old bundle.
+
 ## Layout
 
 - `artifacts/kono-elm` — the Next.js 14 App Router app (Arabic + English editions

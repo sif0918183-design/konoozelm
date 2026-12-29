@@ -13,7 +13,7 @@ import ExpandableText from '@/components/ExpandableText';
 import { getSiteUrl } from '@/lib/utils';
 import { getShortSlug } from '@/lib/slug-utils';
 import Footer from '@/components/Footer';
-import AdverticaAd from '@/components/AdverticaAd';
+import AdSlot from '@/components/ads/AdSlot';
 import JsonLd from '@/components/JsonLd';
 
 // `searchParams` cannot be read from a prerendered route, so the section
@@ -145,12 +145,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-8">
-        {/* Top Ad Placement - 3 Ads Row for Desktop */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-          <AdverticaAd className="my-0" />
-          <AdverticaAd className="my-0 hidden md:flex" />
-          <AdverticaAd className="my-0 hidden md:flex" />
-        </div>
+        <AdSlot slot="section-top" priority={60} variant="wide" className="mb-6" />
 
         <div className="mb-5 flex items-center justify-between gap-3">
           <h2 className="font-amiri text-lg font-bold text-primary-900 md:text-xl">كتب القسم</h2>
@@ -183,14 +178,13 @@ export default async function CategoryPage({ params, searchParams }: Props) {
                     ]}
                   />
                 </div>
-                {(index + 1) % 6 === 0 && (
-                  <div className="col-span-full my-4">
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 w-full">
-                      <AdverticaAd className="my-0" />
-                      <AdverticaAd className="my-0 hidden md:flex" />
-                      <AdverticaAd className="my-0 hidden md:flex" />
-                    </div>
-                  </div>
+                {(index + 1) % 10 === 0 && (
+                  <AdSlot
+                    slot={`section-row-${index}`}
+                    priority={70}
+                    variant="wide"
+                    className="col-span-full my-0"
+                  />
                 )}
               </Fragment>
             );
@@ -204,12 +198,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
           </div>
         )}
 
-        {/* Bottom Ad Placement - 3 Ads Row for Desktop */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-12">
-          <AdverticaAd className="my-0" />
-          <AdverticaAd className="my-0 hidden md:flex" />
-          <AdverticaAd className="my-0 hidden md:flex" />
-        </div>
+        <AdSlot slot="section-bottom" priority={40} variant="wide" className="mt-12" />
         {totalPages > 1 && (
           <nav className="mt-10 flex items-center justify-center gap-3" aria-label="pagination">
             {page > 1 ? (

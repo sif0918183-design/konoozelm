@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { translations } from '@/lib/translations';
 import SiteHeader from '@/components/SiteHeader';
 import Footer from '@/components/Footer';
-import AdverticaAd from '@/components/AdverticaAd';
+import AdSlot from '@/components/ads/AdSlot';
 
 interface StaticPageLayoutProps {
   children: React.ReactNode;
@@ -46,9 +46,7 @@ export default function StaticPageLayout({ children, title, lang }: StaticPageLa
       </header>
 
       <main className="mx-auto w-full max-w-4xl flex-grow space-y-6 px-4 py-8">
-        <div className="flex justify-center">
-          <AdverticaAd />
-        </div>
+        <AdSlot slot="static-top" priority={40} variant="wide" className="my-0" />
 
         <article className="rounded-3xl border border-primary-900/10 bg-white p-6 shadow-[0_4px_24px_rgba(15,46,34,0.06)] md:p-10">
           <div className="space-y-5 text-[15px] leading-8 text-gray-700 md:text-base [&_h2]:mt-2 [&_h2]:font-amiri [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-primary-900 md:[&_h2]:text-2xl [&_strong]:font-bold [&_strong]:text-gray-900 [&_p_a]:font-medium [&_p_a]:text-primary-700 [&_p_a]:underline [&_p_a]:decoration-gold-400 [&_p_a]:underline-offset-4 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pr-6 [&_ol]:list-decimal [&_ol]:space-y-1 [&_ol]:pr-6">
@@ -56,9 +54,7 @@ export default function StaticPageLayout({ children, title, lang }: StaticPageLa
           </div>
         </article>
 
-        <div className="flex justify-center">
-          <AdverticaAd />
-        </div>
+        <AdSlot slot="static-bottom" priority={20} variant="wide" className="my-0" />
       </main>
 
       <Footer lang={lang} />

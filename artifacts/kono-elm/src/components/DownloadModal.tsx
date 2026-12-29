@@ -6,7 +6,8 @@ import { X, Download, Info, Heart, Sparkles, ArrowLeft, ArrowRight } from 'lucid
 import { cn, optimizeArchiveUrl, formatBytes } from '@/lib/utils';
 import { translations } from '@/lib/translations';
 import { usePathname } from 'next/navigation';
-import AdverticaAd from '@/components/AdverticaAd';
+import AdSlot from '@/components/ads/AdSlot';
+import { adHost } from '@/lib/ads';
 import DonationModal from '@/components/DonationModal';
 
 interface DownloadModalProps {
@@ -68,15 +69,16 @@ export default function DownloadModal({
       containerRef.current.scrollTop = 0;
     }
 
-    // Preconnect to ad CDN for fast resource loading
+    // Preconnect to the ad host so the banner is not waiting on a TLS handshake
+    // while the three-second progress bar runs.
     const preconnect1 = document.createElement('link');
     preconnect1.rel = 'preconnect';
-    preconnect1.href = 'https://fond-appointment.com';
+    preconnect1.href = adHost;
     preconnect1.crossOrigin = 'anonymous';
 
     const dnsPrefetch = document.createElement('link');
     dnsPrefetch.rel = 'dns-prefetch';
-    dnsPrefetch.href = 'https://fond-appointment.com';
+    dnsPrefetch.href = adHost;
 
     document.head.appendChild(preconnect1);
     document.head.appendChild(dnsPrefetch);
@@ -274,39 +276,14 @@ export default function DownloadModal({
             </span>
           </button>
 
-          {/* 6 Advertisements Grid Section (Placed Above Educational Notice on Mobile & Desktop) */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between px-2">
-              <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-                {lang === 'ar' ? 'إعلانات راعية' : 'Sponsored Ads'}
-              </span>
-              <span className="text-xs font-medium text-gold-700 bg-gold-50 px-3 py-1 rounded-full border border-gold-200">
-                {lang === 'ar' ? 'يدعم استمرار المكتبة المجانية' : 'Supports free access'}
-              </span>
-            </div>
-
-            {/* Grid displaying 6 Ad Slots */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-              <div className="p-2 bg-white rounded-3xl border border-gray-200 shadow-sm flex items-center justify-center w-full overflow-hidden transition-all hover:shadow-md">
-                <AdverticaAd className="my-0" />
-              </div>
-              <div className="p-2 bg-white rounded-3xl border border-gray-200 shadow-sm flex items-center justify-center w-full overflow-hidden transition-all hover:shadow-md">
-                <AdverticaAd className="my-0" />
-              </div>
-              <div className="p-2 bg-white rounded-3xl border border-gray-200 shadow-sm flex items-center justify-center w-full overflow-hidden transition-all hover:shadow-md">
-                <AdverticaAd className="my-0" />
-              </div>
-              <div className="p-2 bg-white rounded-3xl border border-gray-200 shadow-sm flex items-center justify-center w-full overflow-hidden transition-all hover:shadow-md">
-                <AdverticaAd className="my-0" />
-              </div>
-              <div className="p-2 bg-white rounded-3xl border border-gray-200 shadow-sm flex items-center justify-center w-full overflow-hidden transition-all hover:shadow-md">
-                <AdverticaAd className="my-0" />
-              </div>
-              <div className="p-2 bg-white rounded-3xl border border-gray-200 shadow-sm flex items-center justify-center w-full overflow-hidden transition-all hover:shadow-md">
-                <AdverticaAd className="my-0" />
-              </div>
-            </div>
-          </div>
+          <AdSlot
+            slot="download-modal"
+            priority={900}
+            variant="wide"
+            className="my-0"
+            overlay
+            title={lang === 'ar' ? 'إعلانات راعية' : 'Sponsored Ads'}
+          />
 
           {/* Compact Educational Notice Box */}
           <div className="bg-gradient-to-r from-primary-950 via-primary-900 to-primary-950 text-white rounded-2xl p-4 sm:p-6 border border-gold-400/20 shadow-md">

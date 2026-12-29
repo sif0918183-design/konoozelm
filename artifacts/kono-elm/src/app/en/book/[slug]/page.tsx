@@ -20,7 +20,7 @@ import SiteHeader from '@/components/SiteHeader';
 import { generateBookDescription } from '@/lib/groq';
 import BookSchema from '@/components/BookSchema';
 import Footer from '@/components/Footer';
-import AdverticaAd from '@/components/AdverticaAd';
+import AdSlot from '@/components/ads/AdSlot';
 
 interface Props {
   params: { slug: string };
@@ -450,14 +450,7 @@ export default async function EnglishBookPage({ params }: Props) {
                 )}
               </div>
 
-              {/* Desktop-only sidebar ad slot placed directly under category info */}
-              <AdverticaAd className="hidden md:flex my-4" />
-
-              {/* Vertical Stacked Sidebar Ad Placement */}
-              <div className="space-y-4 mt-6">
-                <AdverticaAd />
-                <AdverticaAd />
-              </div>
+              <AdSlot slot="book-sidebar" priority={65} variant="sidebar" className="mt-4" />
             </aside>
 
             {/* Description & Actions */}
@@ -467,10 +460,7 @@ export default async function EnglishBookPage({ params }: Props) {
                 <div className="text-gray-700 leading-relaxed whitespace-pre-wrap">
                   {displayDescription}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6">
-                  <AdverticaAd className="my-0" />
-                  <AdverticaAd className="my-0 hidden sm:flex" />
-                </div>
+                <AdSlot slot="book-inline" priority={90} variant="inline" className="mt-6" />
               </section>
 
               {detailRows.length >= 2 && (
@@ -518,11 +508,7 @@ export default async function EnglishBookPage({ params }: Props) {
                 </div>
               </section>
 
-              {/* Mid-content Multi Ad Placement */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 my-8">
-                <AdverticaAd className="my-0" />
-                <AdverticaAd className="my-0 hidden sm:flex" />
-              </div>
+              <AdSlot slot="book-mid" priority={50} variant="inline" />
 
               {/* Internal Linking: Related Content */}
               {relatedBooks.length > 0 && (
@@ -558,10 +544,7 @@ export default async function EnglishBookPage({ params }: Props) {
                       </Link>
                     ))}
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-8">
-                    <AdverticaAd className="my-0" />
-                    <AdverticaAd className="my-0 hidden sm:flex" />
-                  </div>
+                  <AdSlot slot="book-related" priority={45} variant="inline" className="mt-8" />
                 </section>
               )}
             </div>
