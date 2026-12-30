@@ -36,8 +36,10 @@ URL). A native zone renders into `#container-<key>` and the script fills one
 container per document, so **one zone shows one ad at a time** no matter how
 many slots the page declares. Eight zones ship in that file, in priority order
 (the first one feeds the most important slot). Zones need not share a host —
-the last two come from `bicea.org` and `brijmohan.org` — so `adHosts` lists
-every origin and the download dialog preconnects to all of them.
+the last two come from `bicea.org` and `bellnewyork.org` — so `adHosts` lists
+every origin and the download dialog preconnects to all of them. Replacing a
+zone is a one-line edit of its `key`/`src` pair; a zone the network retires
+must be swapped out, or it keeps holding a slot that never paints.
 `NEXT_PUBLIC_ADSTERRA_NATIVE_ZONES` (`[{"key":"…","src":"…"}]` or
 `key|src,key|src`) replaces the shipped list; add a zone there for a quick test,
 but put it in `ads.ts` to survive a deploy, which rewrites `plain_text` vars.
@@ -66,10 +68,12 @@ but put it in `ads.ts` to survive a deploy, which rewrites `plain_text` vars.
 - Slots per page, with priority and the ceiling the page is allowed to reach:
   - home `home-top` (85, above "أحدث الكتب المضافة"), `home-islamic` (80,
     above the Islamic library), `home-general` (75, above the general
-    library), one row ad after the tenth cover of the featured or search grid
-    (74) and `home-bottom` (60, above the footer) — five at most;
-  - sections `section-top` (85), rows after the tenth and twentieth book
-    (74/73) and `section-bottom` (65) — four at most;
+    library), one row ad after the twelfth cover of the featured or search
+    grid (74) and `home-bottom` (60, above the footer) — five at most;
+  - sections `section-top` (85), rows after the twelfth and twenty-fourth
+    book (74/73) and `section-bottom` (65) — four at most. The grid interval
+    is `% 12` in four files (both home pages, both section pages); keep them
+    in step, since the catalogue expects the same rhythm everywhere;
   - book `book-inline` (90, below the description), `book-faq` (72, above the
     questions), `book-sidebar` (65), `book-related-top` (50, above the related
     books), `book-related` (45) and `book-footer` (35, above the footer) — six

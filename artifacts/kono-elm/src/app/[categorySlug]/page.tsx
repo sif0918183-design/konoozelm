@@ -178,10 +178,10 @@ export default async function CategoryPage({ params, searchParams }: Props) {
                     ]}
                   />
                 </div>
-                {(index + 1) % 10 === 0 && index < 20 && (
+                {(index + 1) % 12 === 0 && index < 24 && (
                   <AdSlot
                     slot={`section-row-${index}`}
-                    priority={index < 10 ? 74 : 73}
+                    priority={index < 12 ? 74 : 73}
                     variant="wide"
                     className="col-span-full my-0"
                   />

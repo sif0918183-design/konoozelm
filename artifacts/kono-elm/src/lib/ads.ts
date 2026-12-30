@@ -30,7 +30,7 @@ const DEFAULT_NATIVE_ZONES: AdZone[] = [
   { key: 'a274290ba33f3925ca01ec043af18c3b', src: 'https://bauval.org/21/a274290ba33f3925ca01ec043af18c3b' },
   { key: '17b6b0643dfbdfa818ed3b6b64955569', src: 'https://bauval.org/21/17b6b0643dfbdfa818ed3b6b64955569' },
   { key: 'd8714348a6df3f73599e92377174a017', src: 'https://bicea.org/21/d8714348a6df3f73599e92377174a017' },
-  { key: '790474fc5403a17f3eeb0b65059e6b71', src: 'https://brijmohan.org/21/790474fc5403a17f3eeb0b65059e6b71' },
+  { key: '14e9eaec175b0b941fd81341eb97fdf8', src: 'https://bellnewyork.org/21/14e9eaec175b0b941fd81341eb97fdf8' },
 ];
 
 function parseZones(raw: string | undefined): AdZone[] {

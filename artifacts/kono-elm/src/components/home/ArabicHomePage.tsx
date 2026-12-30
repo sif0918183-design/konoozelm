@@ -250,10 +250,10 @@ export default function Home({ initialCategories = [], initialFeaturedBooks = []
                         }
                       ]}
                     />
-                    {(index + 1) % 10 === 0 && index < 10 && (
+                    {(index + 1) % 12 === 0 && index < 12 && (
                       <AdSlot
                         slot={`home-featured-${index}`}
-                        priority={index < 10 ? 74 : 73}
+                        priority={74}
                         variant="wide"
                         className="col-span-full my-0"
                       />
@@ -372,10 +372,10 @@ export default function Home({ initialCategories = [], initialFeaturedBooks = []
             {books.map((book, index) => (
               <Fragment key={book.identifier}>
                 <BookCard book={book} />
-                {(index + 1) % 10 === 0 && index < 10 && (
+                {(index + 1) % 12 === 0 && index < 12 && (
                   <AdSlot
                     slot={`home-results-${index}`}
-                    priority={index < 10 ? 74 : 73}
+                    priority={74}
                     variant="wide"
                     className="col-span-full my-0"
                   />

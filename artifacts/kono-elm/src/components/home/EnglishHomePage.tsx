@@ -242,10 +242,10 @@ export default function EnglishHomePage({ initialCategories = [], initialFeature
                         }
                       ]}
                     />
-                    {(index + 1) % 10 === 0 && index < 10 && (
+                    {(index + 1) % 12 === 0 && index < 12 && (
                       <AdSlot
                         slot={`home-featured-${index}`}
-                        priority={index < 10 ? 74 : 73}
+                        priority={74}
                         variant="wide"
                         className="col-span-full my-0"
                       />
