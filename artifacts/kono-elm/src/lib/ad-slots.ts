@@ -144,11 +144,12 @@ export function subscribeAds(listener: () => void): () => void {
 /**
  * Runs the zone script for one container. It has to run again for a container
  * this document has not filled yet (a client-side navigation replaces the
- * whole tree), but not twice for the same node.
+ * whole tree), but not twice for the same node — unless `again` is set, which
+ * is the retry for a zone that answered with nothing.
  */
-export function ensureZoneScript(zone: AdZone, container: Element): Promise<void> {
+export function ensureZoneScript(zone: AdZone, container: Element, again = false): Promise<void> {
   if (typeof document === 'undefined') return Promise.resolve();
-  if (injectedInto.get(container) === zone.key) return Promise.resolve();
+  if (!again && injectedInto.get(container) === zone.key) return Promise.resolve();
 
   injectedInto.set(container, zone.key);
 

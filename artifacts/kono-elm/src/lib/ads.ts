@@ -84,6 +84,12 @@ export const readerAdSeconds = (() => {
 /** A slot that is still empty after this long is an unsold/blocked ad: hide it. */
 export const AD_EMPTY_TIMEOUT_MS = 10_000;
 
+/** Off-screen slots wait longer, because nobody sees the gap they leave. */
+export const AD_EMPTY_TIMEOUT_OFFSCREEN_MS = 25_000;
+
+/** A zone that painted nothing gets one more script run before it is written off. */
+export const AD_RETRY_AFTER_MS = 6_000;
+
 export function adOrigin(zone: AdZone): string {
   try {
     return new URL(zone.src).origin;

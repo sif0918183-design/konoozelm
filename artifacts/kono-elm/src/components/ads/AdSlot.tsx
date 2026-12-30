@@ -3,7 +3,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
-import { AD_EMPTY_TIMEOUT_MS, adsEnabled, type AdZone } from '@/lib/ads';
+import {
+  AD_EMPTY_TIMEOUT_MS,
+  AD_EMPTY_TIMEOUT_OFFSCREEN_MS,
+  AD_RETRY_AFTER_MS,
+  adsEnabled,
+  type AdZone,
+} from '@/lib/ads';
 import {
   ensureZoneScript,
   getAdsSnapshot,
@@ -40,22 +46,61 @@ const VARIANT_CLASS: Record<AdVariant, string> = {
 
 const EMPTY_ZONES: AdZone[] = [];
 
+interface AdDebugSlot {
+  zones: { key: string; injected: boolean; filled: boolean }[];
+  visible: boolean;
+}
+
+/**
+ * `window.__hudaAds` answers, on a real device, the question a dashboard
+ * cannot: did the zone script run, and did it paint anything. Console:
+ * `__hudaAds.slots` for the detail, `__hudaAds.summary()` for the count.
+ */
+function installAdDebug(): void {
+  if (typeof window === 'undefined') return;
+  const host = window as unknown as {
+    __hudaAds?: { slots: Record<string, AdDebugSlot>; summary?: () => Record<string, number> };
+  };
+  if (host.__hudaAds) return;
+
+  const store = {
+    slots: {} as Record<string, AdDebugSlot>,
+    summary: () => {
+      // Counted from the DOM, not from the last report: a container can fill
+      // after the slot stopped watching it.
+      const containers = Array.from(document.querySelectorAll('[id^="container-"]'));
+      let visible = 0;
+      Object.values(store.slots).forEach((entry) => {
+        if (entry.visible) visible += 1;
+      });
+      return {
+        slots: Object.keys(store.slots).length,
+        containers: containers.length,
+        filled: containers.filter((element) => element.childElementCount > 0).length,
+        visible,
+      };
+    },
+  };
+  host.__hudaAds = store;
+}
+
 /** A phone shows one ad per row; a desktop row fits two or three. */
+function measureCapacity(variant: AdVariant, maxPerRow: number): number {
+  if (typeof window === 'undefined' || variant === 'sidebar') return 1;
+  const width = window.innerWidth;
+  if (width >= 1024) return Math.max(1, maxPerRow);
+  if (width >= 768) return Math.min(2, Math.max(1, maxPerRow));
+  return 1;
+}
+
 function useRowCapacity(variant: AdVariant, maxPerRow: number): number {
-  const [capacity, setCapacity] = useState(1);
+  // Measured on the first render, not after it: registering the slot with a
+  // capacity of one and raising it a commit later moves zones between slots,
+  // and every move rebuilds a container the ad script may already have filled.
+  const [capacity, setCapacity] = useState(() => measureCapacity(variant, maxPerRow));
 
   useEffect(() => {
-    const measure = () => {
-      if (variant === 'sidebar') {
-        setCapacity(1);
-        return;
-      }
-      const width = window.innerWidth;
-      if (width >= 1024) setCapacity(Math.max(1, maxPerRow));
-      else if (width >= 768) setCapacity(Math.min(2, Math.max(1, maxPerRow)));
-      else setCapacity(1);
-    };
-
+    const measure = () => setCapacity(measureCapacity(variant, maxPerRow));
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
@@ -78,6 +123,7 @@ export default function AdSlot({
   const isEnglish = pathname?.startsWith('/en');
   const sectionRef = useRef<HTMLElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const visibleRef = useRef(false);
   const [status, setStatus] = useState<'pending' | 'filled' | 'empty'>('pending');
 
   const capacity = useRowCapacity(variant, maxPerRow);
@@ -93,6 +139,7 @@ export default function AdSlot({
 
   useEffect(() => {
     if (!adsEnabled) return;
+    installAdDebug();
     registerSlot(slot, priority, capacity, overlay);
     return () => releaseSlot(slot);
   }, [slot, priority, capacity, overlay]);
@@ -104,7 +151,11 @@ export default function AdSlot({
     if (!node || !zoneKeys) return;
 
     const observer = new IntersectionObserver(
-      (entries) => setSlotVisible(slot, entries[0]?.isIntersecting ?? false),
+      (entries) => {
+        const visible = entries[0]?.isIntersecting ?? false;
+        visibleRef.current = visible;
+        setSlotVisible(slot, visible);
+      },
       { threshold: 0.4 }
     );
     observer.observe(node);
@@ -129,12 +180,54 @@ export default function AdSlot({
       return filled;
     };
 
-    setStatus(countFilled() > 0 ? 'filled' : 'pending');
+    // Read by `window.__hudaAds` in the browser console: it answers "did the
+    // script run, and did it paint anything" without a second dashboard.
+    const report = () => {
+      if (typeof window === 'undefined') return;
+      const view = (window as unknown as { __hudaAds?: { slots: Record<string, AdDebugSlot> } }).__hudaAds;
+      if (!view) return;
+      view.slots[slot] = {
+        zones: keys.map((key) => ({
+          key: key.slice(0, 8),
+          injected: injectedKeys.has(key),
+          filled: (hostFor(key)?.childElementCount ?? 0) > 0,
+        })),
+        visible: visibleRef.current,
+      };
+    };
 
+    const injectedKeys = new Set<string>();
+    let startedAt = 0;
     let emptyTimer = 0;
+    let retryTimer = 0;
     let injectTimer = 0;
     let confirmTimer = 0;
     let injected = false;
+
+    // An ad blocker or an unsold zone leaves every container empty; an empty
+    // frame reads as a broken page, so the slot hides — but a slot nobody can
+    // see may wait much longer, because the ad that arrives late is still an
+    // ad the reader will see when they scroll down to it.
+    const hideWhenEmpty = () => {
+      if (countFilled() > 0) return;
+      if (visibleRef.current || Date.now() - startedAt >= AD_EMPTY_TIMEOUT_OFFSCREEN_MS) {
+        setStatus('empty');
+        return;
+      }
+      emptyTimer = window.setTimeout(hideWhenEmpty, 5_000);
+    };
+
+    const runScripts = (again: boolean) => {
+      zonesRef.current.forEach((zone) => {
+        const host = hostFor(zone.key);
+        if (!host) return;
+        injectedKeys.add(zone.key);
+        void ensureZoneScript(zone, host, again);
+      });
+      report();
+    };
+
+    setStatus(countFilled() > 0 ? 'filled' : 'pending');
 
     const inject = () => {
       if (injected) return;
@@ -144,16 +237,27 @@ export default function AdSlot({
       // injecting immediately would let a script fill a container that another
       // slot takes over a frame later, and a zone fills once.
       injectTimer = window.setTimeout(() => {
-        zonesRef.current.forEach((zone) => {
-          const host = hostFor(zone.key);
-          if (host) void ensureZoneScript(zone, host);
-        });
+        startedAt = Date.now();
+        runScripts(false);
 
-        // An ad blocker or an unsold zone leaves every container empty; an
-        // empty frame with a border reads as a broken page, so the slot hides.
-        emptyTimer = window.setTimeout(() => {
-          if (countFilled() === 0) setStatus('empty');
-        }, AD_EMPTY_TIMEOUT_MS);
+        // A zone answers with nothing when the network has no ad for it this
+        // minute; one more run often fills it. Only the containers that stayed
+        // empty are retried, so a zone that painted is never asked twice.
+        retryTimer = window.setTimeout(() => {
+          const empties = zonesRef.current.filter(
+            (zone) => (hostFor(zone.key)?.childElementCount ?? 0) === 0
+          );
+          if (empties.length === 0) return;
+          empties.forEach((zone) => {
+            const host = hostFor(zone.key);
+            if (!host) return;
+            injectedKeys.add(zone.key);
+            void ensureZoneScript(zone, host, true);
+          });
+          report();
+        }, AD_RETRY_AFTER_MS);
+
+        emptyTimer = window.setTimeout(hideWhenEmpty, AD_EMPTY_TIMEOUT_MS);
       }, 250);
     };
 
@@ -161,6 +265,7 @@ export default function AdSlot({
       if (countFilled() === 0) return;
       window.clearTimeout(emptyTimer);
       setStatus('filled');
+      report();
       fillObserver.disconnect();
     });
     fillObserver.observe(grid, { childList: true, subtree: true });
@@ -196,6 +301,7 @@ export default function AdSlot({
       window.clearTimeout(confirmTimer);
       window.clearTimeout(emptyTimer);
       window.clearTimeout(injectTimer);
+      window.clearTimeout(retryTimer);
     };
   }, [zoneKeys]);
 

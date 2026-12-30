@@ -92,9 +92,20 @@ but put it in `ads.ts` to survive a deploy, which rewrites `plain_text` vars.
   itself; `sessionStorage` suppresses it for 90 s. It stays mounted across the
   loading → ready swap, because remounting would re-register the slot and the
   script would never fill the new container.
+- A zone that answers with nothing gets one more script run after six
+  seconds, but only for the containers that are still empty, so a zone that
+  painted is never asked twice. A slot hides itself ten seconds after its
+  script ran when it is on screen, twenty-five seconds when it is not — a gap
+  nobody can see may wait for the ad that arrives late.
 - `NEXT_PUBLIC_ADS_ENABLED=false` disables every placement (useful for
-  Lighthouse runs). `adHost` preconnects the ad origin from the download
+  Lighthouse runs). `adHosts` preconnects every ad origin from the download
   dialog.
+- `window.__hudaAds` in the browser console reports what the code did on that
+  device: `__hudaAds.summary()` counts the containers the page holds, how many
+  the network filled and how many slots are on screen; `__hudaAds.slots` shows
+  each zone, whether its script ran and whether it painted. It is the only way
+  to tell "the page did not ask" from "Adsterra had nothing to give", because a
+  request from a datacenter IP is answered with an empty body.
 - These components only run in the browser, so a change to them needs a
   prerender refresh (`refresh=9500` on the next deploy) like any other UI
   change, otherwise the stored pages keep the old bundle.
