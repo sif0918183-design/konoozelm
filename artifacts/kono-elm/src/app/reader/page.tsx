@@ -505,7 +505,7 @@ function ReaderContent() {
         </header>
 
         <main className="pt-24 pb-12 px-4 flex flex-col items-center">
-          <AdSlot slot="reader-inline" priority={20} variant="wide" className="mb-6 max-w-5xl" />
+          <AdSlot slot="reader-inline" priority={20} variant="wide" maxPerRow={1} className="mb-6 max-w-5xl" />
 
           <div className="w-full max-w-5xl">
             {Array.from({ length: numPages }, (_, i) => (

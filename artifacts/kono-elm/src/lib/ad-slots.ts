@@ -3,117 +3,117 @@ import { adZones, type AdZone } from '@/lib/ads';
 /**
  * Client-side bookkeeping for one document.
  *
- * A zone can only be mounted once, so the slots on a page compete for the
- * configured zones. A slot that loses the race renders nothing. A rendered
- * zone never leaves a slot the reader can see; it only moves when its slot is
- * off-screen, which is the download dialog's case (an ad nobody sees while the
- * modal is open is worse than the same ad inside the modal).
+ * A zone fills exactly one container, so the zones of a page are shared out
+ * among its slots: a slot asks for a capacity (one ad on a phone, up to three
+ * across a desktop row) and the registry hands out one zone per slot per pass,
+ * which spreads six zones over six rows instead of filling the first two. A
+ * zone that painted an ad a reader can see never moves; one that is off-screen
+ * or not painted yet may be handed to a slot that needs it more, and a dialog
+ * slot may take any zone because it covers the page it borrows from.
  */
 
 interface SlotRecord {
   priority: number;
   order: number;
-  zone: AdZone | null;
+  capacity: number;
+  zones: AdZone[];
   visible: boolean;
-  /** A slot inside a dialog covers the page, so nothing it takes is on screen. */
   overlay: boolean;
 }
 
 const slots = new Map<string, SlotRecord>();
-const boundZones = new Map<string, string>();
-const renderedZones = new Set<string>();
+const bound = new Map<string, string>();
+const rendered = new Set<string>();
 const listeners = new Set<() => void>();
-
 const injectedInto = new WeakMap<Element, string>();
 
+const EMPTY: AdZone[] = [];
+
 let order = 0;
-let snapshot: Record<string, AdZone | null> = {};
+let snapshot: Record<string, AdZone[]> = {};
 
 function publish() {
-  const next: Record<string, AdZone | null> = {};
+  const next: Record<string, AdZone[]> = {};
   slots.forEach((slot, id) => {
-    next[id] = slot.zone;
+    next[id] = slot.zones.slice();
   });
   snapshot = next;
   listeners.forEach((listener) => listener());
 }
 
-function freeZone(): AdZone | null {
-  return adZones.find((zone) => !boundZones.has(zone.key)) ?? null;
+function isLocked(zone: AdZone): boolean {
+  const ownerId = bound.get(zone.key);
+  if (!ownerId) return false;
+  const owner = slots.get(ownerId);
+  if (!owner) return false;
+  if (owner.overlay) return true;
+  return rendered.has(zone.key) && owner.visible;
 }
 
-/**
- * A less important slot hands its zone over, unless the reader can see the ad.
- * A dialog slot is exempt: it hides the page it takes the zone from.
- */
-function stealableZone(priority: number, overlay: boolean): { id: string; zone: AdZone } | null {
-  const candidates = Array.from(slots.entries()).filter(([, slot]) => {
-    if (!slot.zone || slot.priority >= priority) return false;
-    if (overlay) return true;
-    return !renderedZones.has(slot.zone.key) || !slot.visible;
+function assign() {
+  adZones.forEach((zone) => {
+    if (!isLocked(zone)) bound.delete(zone.key);
   });
 
-  if (candidates.length === 0) return null;
-
-  const weakest = candidates.reduce((lowest, current) =>
-    current[1].priority < lowest[1].priority ? current : lowest
+  const ordered = Array.from(slots.entries()).sort(
+    (a, b) => b[1].priority - a[1].priority || a[1].order - b[1].order
   );
 
-  return { id: weakest[0], zone: weakest[1].zone as AdZone };
-}
-
-export function registerSlot(id: string, priority: number, overlay = false): void {
-  if (slots.has(id)) return;
-
-  let zone = freeZone();
-  if (!zone) {
-    const victim = stealableZone(priority, overlay);
-    if (victim) {
-      const record = slots.get(victim.id);
-      if (record) record.zone = null;
-      boundZones.set(victim.zone.key, id);
-      zone = victim.zone;
-    }
-  } else {
-    boundZones.set(zone.key, id);
-  }
-
-  slots.set(id, { priority, order: order++, zone, visible: true, overlay });
-  publish();
-}
-
-/**
- * Hands a zone freed by an unmounted slot to a slot that is still waiting. A
- * zone that already rendered can move: the script runs again for the new
- * container, which is how the page ad comes back when the dialog closes.
- */
-function rebalance(): void {
-  adZones.forEach((zone) => {
-    if (boundZones.has(zone.key)) return;
-
-    const waiting = Array.from(slots.entries())
-      .filter(([, slot]) => !slot.zone)
-      .sort((a, b) => b[1].priority - a[1].priority || a[1].order - b[1].order)[0];
-
-    if (!waiting) return;
-    waiting[1].zone = zone;
-    boundZones.set(zone.key, waiting[0]);
+  ordered.forEach(([id, slot]) => {
+    slot.zones = slot.zones.filter((zone) => bound.get(zone.key) === id);
   });
+
+  const free = adZones.filter((zone) => !bound.has(zone.key));
+  const overlays = ordered.filter(([, slot]) => slot.overlay);
+  const rows = ordered.filter(([, slot]) => !slot.overlay);
+
+  // A dialog covers the page: it takes what it needs, and takes a painted zone
+  // from the least important row when every zone is busy.
+  overlays.forEach(([id, slot]) => {
+    while (slot.zones.length < slot.capacity) {
+      const donor = rows
+        .filter(([, row]) => row.zones.length > 0)
+        .sort((a, b) => a[1].priority - b[1].priority)[0];
+      const zone = free.shift() ?? (donor ? donor[1].zones.pop() : undefined);
+      if (!zone) break;
+      bound.delete(zone.key);
+      slot.zones.push(zone);
+      bound.set(zone.key, id);
+    }
+  });
+
+  let handedOut = true;
+  while (free.length > 0 && handedOut) {
+    handedOut = false;
+    for (const [id, slot] of rows) {
+      if (free.length === 0) break;
+      if (slot.zones.length >= slot.capacity) continue;
+      const zone = free.shift() as AdZone;
+      slot.zones.push(zone);
+      bound.set(zone.key, id);
+      handedOut = true;
+    }
+  }
+}
+
+export function registerSlot(id: string, priority: number, capacity = 1, overlay = false): void {
+  const existing = slots.get(id);
+  if (existing) {
+    existing.priority = priority;
+    existing.capacity = capacity;
+    existing.overlay = overlay;
+  } else {
+    slots.set(id, { priority, order: order++, capacity, zones: [], visible: true, overlay });
+  }
+  assign();
+  publish();
 }
 
 export function releaseSlot(id: string): void {
-  const record = slots.get(id);
-  if (!record) return;
-  if (record.zone && boundZones.get(record.zone.key) === id) {
-    boundZones.delete(record.zone.key);
-  }
+  if (!slots.has(id)) return;
   slots.delete(id);
-  rebalance();
+  assign();
   publish();
-}
-
-export function markZoneRendered(key: string): void {
-  renderedZones.add(key);
 }
 
 export function setSlotVisible(id: string, visible: boolean): void {
@@ -122,11 +122,15 @@ export function setSlotVisible(id: string, visible: boolean): void {
   record.visible = visible;
 }
 
-export function getSlotZone(id: string): AdZone | null {
-  return slots.get(id)?.zone ?? null;
+export function markZoneRendered(key: string): void {
+  rendered.add(key);
 }
 
-export function getAdsSnapshot(): Record<string, AdZone | null> {
+export function getSlotZones(id: string): AdZone[] {
+  return slots.get(id)?.zones ?? EMPTY;
+}
+
+export function getAdsSnapshot(): Record<string, AdZone[]> {
   return snapshot;
 }
 

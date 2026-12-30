@@ -265,6 +265,10 @@ export default function Home({ initialCategories = [], initialFeaturedBooks = []
           </div>
         )}
 
+        {!hasSearched && !isLoading && (
+          <AdSlot slot="home-islamic" priority={80} variant="wide" />
+        )}
+
         {/* Islamic Library Sections */}
         {!hasSearched && !isLoading && (
           <div className="mb-12">
@@ -296,7 +300,7 @@ export default function Home({ initialCategories = [], initialFeaturedBooks = []
         )}
 
         {!hasSearched && !isLoading && (
-          <AdSlot slot="home-mid" priority={90} variant="wide" />
+          <AdSlot slot="home-general" priority={75} variant="wide" />
         )}
 
         {/* General Library Sections */}

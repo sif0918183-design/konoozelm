@@ -492,6 +492,8 @@ export default async function EnglishBookPage({ params }: Props) {
                 </section>
               ) : null}
 
+              <AdSlot slot="book-faq" priority={72} variant="inline" className="mt-10" />
+
               {/* FAQ Section */}
               <section className="pt-12 border-t border-gray-100">
                 <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-2">
@@ -507,6 +509,10 @@ export default async function EnglishBookPage({ params }: Props) {
                   ))}
                 </div>
               </section>
+
+              {relatedBooks.length > 0 && (
+                <AdSlot slot="book-related-top" priority={50} variant="inline" className="mt-10" />
+              )}
 
               {/* Internal Linking: Related Content */}
               {relatedBooks.length > 0 && (
@@ -549,6 +555,8 @@ export default async function EnglishBookPage({ params }: Props) {
 
           </div>
         </article>
+
+        <AdSlot slot="book-footer" priority={35} variant="wide" className="mt-8" />
       </main>
       <Footer lang="en" />
     </div>

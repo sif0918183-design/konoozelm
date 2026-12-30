@@ -40,15 +40,17 @@ many slots the page declares. Six zones ship in that file, in priority order
 
 - `AdSlot` (`src/components/ads/AdSlot.tsx`) is the only placement component.
   Props: `slot` (unique id), `priority`, `variant`, optional `title`,
-  `showLabel`. It renders nothing on the server, so stored R2 pages carry no ad
-  markup and the client adds it after hydration.
-- `src/lib/ad-slots.ts` hands zones to slots, first come first served. A more
-  important slot takes a zone from a less important one only while that ad is
-  off-screen, or when the taker is a dialog (`overlay`): a dialog covers the
-  page, so the borrowed ad is not on screen anyway. When a slot unmounts its
-  zone is re-offered to the highest-priority waiting one and the script runs
-  again for the new container — that is how the page ad comes back after the
-  download dialog closes.
+  `showLabel`, `overlay`, `maxPerRow`. It renders nothing on the server, so
+  stored R2 pages carry no ad markup and the client adds it after hydration.
+  A slot holds a **row** of up to `maxPerRow` ads (3 on a desktop, 2 on a
+  tablet, always 1 on a phone) when the page has zones to spare.
+- `src/lib/ad-slots.ts` shares the zones out: one zone per slot per pass, in
+  priority order, so six zones reach six rows instead of filling the first
+  two. A zone that painted an ad a reader can see never moves; one that is
+  off-screen or not painted yet may be handed to a slot that needs it more,
+  and a dialog (`overlay`) may take any zone because it covers the page. When
+  a slot unmounts its zones are re-offered and the script runs again for the
+  new containers — that is how the page ad comes back after the dialog closes.
 - The script is injected only once the slot is within 800 px of the viewport,
   then 250 ms later so the mount burst settles first, and the intersection is
   re-measured after 400 ms because a page whose books arrive late reports every
@@ -58,15 +60,19 @@ many slots the page declares. Six zones ship in that file, in priority order
   unsold zone) hides itself ten seconds after its script ran instead of leaving
   a framed hole.
 - Slots per page, with priority and the ceiling the page is allowed to reach:
-  - home `home-top` (85), `home-mid` (90), one row ad after the tenth cover of
-    the featured or search grid (74) and `home-bottom` (60) — four at most;
+  - home `home-top` (85, above "أحدث الكتب المضافة"), `home-islamic` (80,
+    above the Islamic library), `home-general` (75, above the general
+    library), one row ad after the tenth cover of the featured or search grid
+    (74) and `home-bottom` (60, above the footer) — five at most;
   - sections `section-top` (85), rows after the tenth and twentieth book
     (74/73) and `section-bottom` (65) — four at most;
-  - book `book-inline` (90, below the description), `book-sidebar` (65) and
-    `book-related` (45) — three at most;
+  - book `book-inline` (90, below the description), `book-faq` (72, above the
+    questions), `book-sidebar` (65), `book-related-top` (50, above the related
+    books), `book-related` (45) and `book-footer` (35, above the footer) — six
+    at most, one zone each while the catalogue has six;
   - download dialog `download-modal` (900, its own "إعلانات راعية" heading);
-    reader `reader-interstitial` (1000) and `reader-inline` (20); static pages
-    `static-top` (40) and `static-bottom` (20).
+    reader `reader-interstitial` (1000) and `reader-inline` (20, `maxPerRow`
+    1); static pages `static-top` (40) and `static-bottom` (20), one ad each.
   Raise a ceiling by moving a grid cap (`index < 10`) or a priority, not by
   adding another `<AdSlot>`: past the zone count the extra slots stay empty.
 - `ReaderAdOverlay` covers the reader for `NEXT_PUBLIC_READER_AD_SECONDS` (6)
