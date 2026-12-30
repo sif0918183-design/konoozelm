@@ -34,9 +34,13 @@ Working notes for agents in this repository. Keep it short and factual.
 `src/lib/ads.ts` holds the Adsterra native banner config (zone key + script
 URL). A native zone renders into `#container-<key>` and the script fills one
 container per document, so **one zone shows one ad at a time** no matter how
-many slots the page declares. Six zones ship in that file, in priority order
-(the first one feeds the most important slot). `NEXT_PUBLIC_ADSTERRA_NATIVE_ZONES`
-(`[{"key":"…","src":"…"}]` or `key|src,key|src`) replaces the shipped list.
+many slots the page declares. Eight zones ship in that file, in priority order
+(the first one feeds the most important slot). Zones need not share a host —
+the last two come from `bicea.org` and `brijmohan.org` — so `adHosts` lists
+every origin and the download dialog preconnects to all of them.
+`NEXT_PUBLIC_ADSTERRA_NATIVE_ZONES` (`[{"key":"…","src":"…"}]` or
+`key|src,key|src`) replaces the shipped list; add a zone there for a quick test,
+but put it in `ads.ts` to survive a deploy, which rewrites `plain_text` vars.
 
 - `AdSlot` (`src/components/ads/AdSlot.tsx`) is the only placement component.
   Props: `slot` (unique id), `priority`, `variant`, optional `title`,
@@ -73,6 +77,10 @@ many slots the page declares. Six zones ship in that file, in priority order
   - download dialog `download-modal` (900, its own "إعلانات راعية" heading);
     reader `reader-interstitial` (1000) and `reader-inline` (20, `maxPerRow`
     1); static pages `static-top` (40) and `static-bottom` (20), one ad each.
+  With eight zones the rows that matter get two ads each (home 2/2/2/1/1,
+  book 2/2/1/1/1/1); a desk row can hold three only when the page has fewer
+  rows than zones, which is why more zones — not more slots — is how the ad
+  density grows.
   Raise a ceiling by moving a grid cap (`index < 10`) or a priority, not by
   adding another `<AdSlot>`: past the zone count the extra slots stay empty.
 - `ReaderAdOverlay` covers the reader for `NEXT_PUBLIC_READER_AD_SECONDS` (6)

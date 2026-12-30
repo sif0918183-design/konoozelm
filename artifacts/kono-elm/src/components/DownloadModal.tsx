@@ -7,7 +7,7 @@ import { cn, optimizeArchiveUrl, formatBytes } from '@/lib/utils';
 import { translations } from '@/lib/translations';
 import { usePathname } from 'next/navigation';
 import AdSlot from '@/components/ads/AdSlot';
-import { adHost } from '@/lib/ads';
+import { adHosts } from '@/lib/ads';
 import DonationModal from '@/components/DonationModal';
 
 interface DownloadModalProps {
@@ -69,19 +69,23 @@ export default function DownloadModal({
       containerRef.current.scrollTop = 0;
     }
 
-    // Preconnect to the ad host so the banner is not waiting on a TLS handshake
-    // while the three-second progress bar runs.
-    const preconnect1 = document.createElement('link');
-    preconnect1.rel = 'preconnect';
-    preconnect1.href = adHost;
-    preconnect1.crossOrigin = 'anonymous';
+    // Preconnect to every ad host so the banner is not waiting on a TLS
+    // handshake while the three-second progress bar runs.
+    const hints: HTMLLinkElement[] = [];
+    adHosts.forEach((host) => {
+      const preconnect = document.createElement('link');
+      preconnect.rel = 'preconnect';
+      preconnect.href = host;
+      preconnect.crossOrigin = 'anonymous';
+      hints.push(preconnect);
 
-    const dnsPrefetch = document.createElement('link');
-    dnsPrefetch.rel = 'dns-prefetch';
-    dnsPrefetch.href = adHost;
+      const dnsPrefetch = document.createElement('link');
+      dnsPrefetch.rel = 'dns-prefetch';
+      dnsPrefetch.href = host;
+      hints.push(dnsPrefetch);
+    });
 
-    document.head.appendChild(preconnect1);
-    document.head.appendChild(dnsPrefetch);
+    hints.forEach((hint) => document.head.appendChild(hint));
 
     const duration = 3000; // 3 seconds
     const interval = 100;
@@ -100,8 +104,9 @@ export default function DownloadModal({
 
     return () => {
       clearInterval(timer);
-      if (document.head.contains(preconnect1)) document.head.removeChild(preconnect1);
-      if (document.head.contains(dnsPrefetch)) document.head.removeChild(dnsPrefetch);
+      hints.forEach((hint) => {
+        if (document.head.contains(hint)) document.head.removeChild(hint);
+      });
     };
   }, [isOpen]);
 

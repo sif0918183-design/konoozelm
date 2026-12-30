@@ -6,7 +6,8 @@
  * More placements mean more zones: list them (as JSON) in
  * NEXT_PUBLIC_ADSTERRA_NATIVE_ZONES and every ad slot on the page fills in
  * priority order. `AdSlot` hides itself when no zone is left, so a page with a
- * single zone shows one ad and no empty frames.
+ * single zone shows one ad and no empty frames. Zones may live on different
+ * hosts; `adHosts` carries every origin for the preconnect hints.
  */
 
 export interface AdZone {
@@ -28,6 +29,8 @@ const DEFAULT_NATIVE_ZONES: AdZone[] = [
   { key: 'e932f48f75ddb79754777632c48724ef', src: 'https://bauval.org/21/e932f48f75ddb79754777632c48724ef' },
   { key: 'a274290ba33f3925ca01ec043af18c3b', src: 'https://bauval.org/21/a274290ba33f3925ca01ec043af18c3b' },
   { key: '17b6b0643dfbdfa818ed3b6b64955569', src: 'https://bauval.org/21/17b6b0643dfbdfa818ed3b6b64955569' },
+  { key: 'd8714348a6df3f73599e92377174a017', src: 'https://bicea.org/21/d8714348a6df3f73599e92377174a017' },
+  { key: '790474fc5403a17f3eeb0b65059e6b71', src: 'https://brijmohan.org/21/790474fc5403a17f3eeb0b65059e6b71' },
 ];
 
 function parseZones(raw: string | undefined): AdZone[] {
@@ -89,5 +92,7 @@ export function adOrigin(zone: AdZone): string {
   }
 }
 
-/** Origin to preconnect to before a banner is requested. */
-export const adHost = adZones.length > 0 ? adOrigin(adZones[0]) : '';
+/** Every origin a banner can come from: zones need not share a host. */
+export const adHosts: string[] = Array.from(
+  new Set(adZones.map((zone) => adOrigin(zone)).filter((origin) => origin.length > 0))
+);
