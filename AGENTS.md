@@ -317,6 +317,25 @@ Both editions carry eighteen general sections alongside the Islamic ones, so
 - Arabic title syntax is a real constraint: a bare `نحو` is the preposition, so
   the grammar section matches `النحو` and `علم النحو` only.
 
+## Ads: an impression is a zone that painted (`src/lib/ad-slots.ts`)
+
+- Adsterra's native banner script fills **one** container per zone, so the site
+  hands one zone to each slot and 8 zones mean at most 8 ads a page. A page
+  declaring twenty slots does not produce twenty impressions.
+- A slot requests nothing until it is within 800px of the viewport, and an
+  empty slot hides after 10 s (25 s off-screen). Both are deliberate: fetching
+  an ad nobody can see costs LCP and no one sees the creative.
+- An impression is only recorded when a zone actually paints. Unsold zones,
+  a country with no campaign, an ad blocker and a non-JS visitor all produce
+  page views with zero impressions, which is why the Adsterra country table
+  lists countries with visits and 0 impressions.
+- `?adsdebug=1` (or `__hudaAds.summary()` in the console) prints slots,
+  containers, filled and visible on the page itself. Use it before changing a
+  placement: it separates "the slot never asked" from "the zone answered
+  nothing".
+- Direct requests to a zone URL answer 403 without a browser session; that is
+  their filter, not proof that the zone is broken. Judge fill from the browser.
+
 ## Cloudflare cache budget
 
 The incremental cache lives in R2 (`konoozelm-cache`, binding

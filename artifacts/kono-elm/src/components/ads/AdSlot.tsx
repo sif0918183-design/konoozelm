@@ -82,6 +82,46 @@ function installAdDebug(): void {
     },
   };
   host.__hudaAds = store;
+  mountAdDebugPanel(store);
+}
+
+/**
+ * `?adsdebug=1` shows the same counts on the page, which is the only practical
+ * way to answer "did this phone get an ad" while holding the phone: Adsterra
+ * counts an impression per zone that painted, and a container that stayed
+ * empty earns nothing however many slots the page declares.
+ */
+function mountAdDebugPanel(store: { slots: Record<string, AdDebugSlot>; summary?: () => Record<string, number> }): void {
+  if (typeof window === 'undefined') return;
+  if (!/[?&]adsdebug=1/.test(window.location.search)) return;
+  if (document.getElementById('huda-ads-debug')) return;
+
+  const panel = document.createElement('div');
+  panel.id = 'huda-ads-debug';
+  panel.dir = 'ltr';
+  panel.style.cssText = [
+    'position:fixed', 'z-index:2147483647', 'bottom:8px', 'left:8px', 'right:8px',
+    'max-height:45vh', 'overflow:auto', 'background:rgba(12,30,26,.95)', 'color:#f7f1e3',
+    'font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace', 'padding:8px 10px',
+    'border-radius:10px', 'box-shadow:0 8px 24px rgba(0,0,0,.4)', 'white-space:pre-wrap'
+  ].join(';');
+
+  const paint = () => {
+    const summary = store.summary ? store.summary() : { slots: 0, containers: 0, filled: 0, visible: 0 };
+    const rows = Object.entries(store.slots).map(([id, slot]) => {
+      const zones = slot.zones
+        .map((zone) => `${zone.key}${zone.filled ? '=ad' : zone.injected ? '=empty' : '=idle'}`)
+        .join(' ');
+      return `${id.slice(0, 22)} ${slot.visible ? 'in-view' : 'off-screen'} ${zones}`;
+    });
+    panel.textContent =
+      `slots ${summary.slots} | containers ${summary.containers} | filled ${summary.filled} | visible ${summary.visible}\n` +
+      rows.join('\n');
+  };
+
+  paint();
+  window.setInterval(paint, 2000);
+  document.body.appendChild(panel);
 }
 
 /** A phone shows one ad per row; a desktop row fits two or three. */
