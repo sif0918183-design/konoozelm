@@ -335,6 +335,16 @@ Both editions carry eighteen general sections alongside the Islamic ones, so
   nothing".
 - Direct requests to a zone URL answer 403 without a browser session; that is
   their filter, not proof that the zone is broken. Judge fill from the browser.
+- **Social Bar** (`src/components/ads/SocialBar.tsx`) is the second format: one
+  script per document, no container, mounted in both layouts and skipped on
+  `/admin` and `/reader` (its floating icon would sit on the reader toolbar).
+  It is attached 2.5 s after mount, or on the first idle callback, so it stays
+  out of the first paint. `NEXT_PUBLIC_ADSTERRA_SOCIAL_BAR_SRC` replaces the
+  bundled zone. It earns where the native zones stay empty - it is sold per
+  impression, not per sold container.
+- Native slots ask for an ad within `AD_PREFETCH_MARGIN_PX` (1200px) of the
+  viewport. It was 800; one more block is requested per long page at a small
+  LCP cost. Raising it further buys slots most readers never scroll to.
 
 ## Cloudflare cache budget
 

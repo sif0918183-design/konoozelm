@@ -75,6 +75,30 @@ export const adZones: AdZone[] =
 
 export const adsEnabled = process.env.NEXT_PUBLIC_ADS_ENABLED !== 'false';
 
+/**
+ * Social Bar: one script per document, no container. It draws its own floating
+ * icon and expands on click, so it adds a placement to every page without
+ * competing with the native zones for a slot - the native banner fill rate on
+ * Tier-3 traffic is low, and this format is sold per impression instead.
+ *
+ * Loaded after the page settles: the script is not part of the first paint, and
+ * blocking on it costs the LCP the whole prerender exists to protect.
+ */
+export const socialBarSrc =
+  process.env.NEXT_PUBLIC_ADSTERRA_SOCIAL_BAR_SRC?.trim() ||
+  'https://bauval.org/14/502119867360dcf8fb64639f085d4a66';
+
+/** Idle time before the Social Bar script is attached to the document. */
+export const SOCIAL_BAR_DELAY_MS = 2_500;
+
+/**
+ * How far outside the viewport a slot still asks for an ad. A phone shows about
+ * one screen before the reader scrolls, so 1200px covers the next block; an ad
+ * further down is fetched for a scroll that may never happen and still costs
+ * the page its CPU budget.
+ */
+export const AD_PREFETCH_MARGIN_PX = 1_200;
+
 /** How long the pre-reader interstitial stays on screen. */
 export const readerAdSeconds = (() => {
   const value = Number(process.env.NEXT_PUBLIC_READER_AD_SECONDS);
@@ -100,5 +124,8 @@ export function adOrigin(zone: AdZone): string {
 
 /** Every origin a banner can come from: zones need not share a host. */
 export const adHosts: string[] = Array.from(
-  new Set(adZones.map((zone) => adOrigin(zone)).filter((origin) => origin.length > 0))
+  new Set(
+    [...adZones.map((zone) => adOrigin(zone)), adOrigin({ key: 'social-bar', src: socialBarSrc })]
+      .filter((origin) => origin.length > 0)
+  )
 );

@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import {
   AD_EMPTY_TIMEOUT_MS,
+  AD_PREFETCH_MARGIN_PX,
   AD_EMPTY_TIMEOUT_OFFSCREEN_MS,
   AD_RETRY_AFTER_MS,
   adsEnabled,
@@ -78,6 +79,7 @@ function installAdDebug(): void {
         containers: containers.length,
         filled: containers.filter((element) => element.childElementCount > 0).length,
         visible,
+        socialBar: document.querySelector('script[data-huda-social-bar]') ? 1 : 0,
       };
     },
   };
@@ -115,7 +117,7 @@ function mountAdDebugPanel(store: { slots: Record<string, AdDebugSlot>; summary?
       return `${id.slice(0, 22)} ${slot.visible ? 'in-view' : 'off-screen'} ${zones}`;
     });
     panel.textContent =
-      `slots ${summary.slots} | containers ${summary.containers} | filled ${summary.filled} | visible ${summary.visible}\n` +
+      `slots ${summary.slots} | containers ${summary.containers} | filled ${summary.filled} | visible ${summary.visible} | social ${summary.socialBar ?? 0}\n` +
       rows.join('\n');
   };
 
@@ -317,7 +319,7 @@ export default function AdSlot({
     // near the top for a moment, so an intersection is re-measured first.
     const nearViewport = () => {
       const rect = section.getBoundingClientRect();
-      const margin = 800;
+      const margin = AD_PREFETCH_MARGIN_PX;
       return rect.height > 0 && rect.top <= window.innerHeight + margin && rect.bottom >= -margin;
     };
 
@@ -331,7 +333,7 @@ export default function AdSlot({
           inject();
         }, 400);
       },
-      { rootMargin: '800px 0px', threshold: 0 }
+      { rootMargin: `${AD_PREFETCH_MARGIN_PX}px 0px`, threshold: 0 }
     );
     viewportObserver.observe(section);
 
