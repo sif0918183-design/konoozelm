@@ -41,7 +41,9 @@ export default function robots(): MetadataRoute.Robots {
         allow: '/',
         disallow: ['/admin/', '/api/', '/reader']
       },
-      ...AI_CRAWLERS.map((userAgent) => ({ userAgent, disallow: '/' }))
+      // The licence page stays reachable: it is where a crawler is told the
+      // price, and a bot that cannot read it cannot buy anything.
+      ...AI_CRAWLERS.map((userAgent) => ({ userAgent, allow: ['/ai-license'], disallow: '/' }))
     ],
     sitemap: `${siteUrl}/sitemap.xml`
   };

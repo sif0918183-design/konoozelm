@@ -11,6 +11,7 @@
  */
 
 import handler from './.open-next/worker.js';
+import { aiGate } from './src/lib/ai-gate';
 
 interface WorkerKV {
   get(key: string, type?: 'json'): Promise<any>;
@@ -35,6 +36,11 @@ interface Env {
   SUPABASE_SERVICE_ROLE_KEY?: string;
   GITHUB_DISPATCH_TOKEN?: string;
   CRON_DEBUG_TOKEN?: string;
+  AI_LICENSE_SECRET?: string;
+  AI_LICENSE_WALLET?: string;
+  AI_LICENSE_PRICE_USD?: string;
+  AI_LICENSE_DAYS?: string;
+  AI_GATE_ALLOW_USER_FETCH?: string;
 }
 
 const REPO = 'sif0918183-design/konoozelm';
@@ -478,7 +484,7 @@ function staticNotFound(): Response {
 }
 
 /** The API prefixes that exist; any other /api/ path is a miss, not a page. */
-const KNOWN_API = ['/api/admin/', '/api/automation/', '/api/donations/', '/api/download', '/api/pdf-proxy'];
+const KNOWN_API = ['/api/admin/', '/api/automation/', '/api/donations/', '/api/ai-license/', '/api/download', '/api/pdf-proxy'];
 
 /** Pages whose query string is read in the browser, so one render serves all. */
 const CLIENT_SHELL = /^\/(?:reader|continue-reading|en\/continue-reading)\/?$/;
@@ -725,6 +731,17 @@ async function archivedAsset(url: URL, env: Env): Promise<Response | null> {
 
 async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
+
+  // Before anything is rendered, stored or proxied: a crawler that trains on
+  // the library pays for it, and one that claims to be Google does not.
+  const gate = await aiGate(request, url, {
+    secret: env.AI_LICENSE_SECRET,
+    wallet: env.AI_LICENSE_WALLET,
+    priceUsd: env.AI_LICENSE_PRICE_USD,
+    days: env.AI_LICENSE_DAYS,
+    allowUserFetch: env.AI_GATE_ALLOW_USER_FETCH
+  });
+  if (gate) return gate;
 
   if (request.method === 'GET' && url.pathname.startsWith('/_next/static/')) {
     const archived = await archivedAsset(url, env);

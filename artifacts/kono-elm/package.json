@@ -15,7 +15,8 @@
     "test:keys": "tsx scripts/test-groq-keys.ts",
     "auto:harvest": "tsx scripts/harvest-pool.ts",
     "test:seo": "tsx scripts/test-seo-alternates.ts",
-    "test:excerpt-display": "tsx scripts/test-excerpt-display.ts"
+    "test:excerpt-display": "tsx scripts/test-excerpt-display.ts",
+    "test:ai-license": "tsx scripts/test-ai-license.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.47.10",

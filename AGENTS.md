@@ -149,6 +149,48 @@ use `.forEach` or `Array.from`. `scripts/*.ts` compile as CJS: no top-level
   `ADMIN_SESSION_TTL_HOURS` (24), `ADMIN_AUTH_MAX_FAILURES` (5),
   `ADMIN_AUTH_WINDOW_MS`, `ADMIN_AUTH_BLOCK_MS`.
 
+## AI crawlers pay, search engines do not (`src/lib/ai-gate.ts`)
+
+`worker.ts` calls `aiGate()` before it renders, serves a stored page or proxies a
+cover, so the block lands on every route rather than on the page component.
+`robots.ts` keeps the same list as a request; the gate is the enforcement.
+
+- `classifyVisitor()` sorts a user agent into `search` (Googlebot, Bingbot and
+  the other engines, with `applebot` and `googleother`), `user-fetch`
+  (ChatGPT-User, Perplexity-User, Claude-Web — a person asked for that page),
+  `ai` (GPTBot, ClaudeBot, CCBot, Bytespider, PerplexityBot, Amazonbot,
+  Meta-ExternalAgent and the rest) and `browser`.
+- A refused request answers **402** with JSON that carries the price, the wallet,
+  the USDC contract on Base and the claim URL, plus
+  `Link: </ai-license>; rel="payment"`. Nothing has to be guessed by an agent.
+- `AI_GATE_ALLOW_USER_FETCH=1` lets the `user-fetch` class through. It is off by
+  default because the request was to admit Google and Bing only; turning it on
+  keeps the library visible inside ChatGPT and Perplexity answers.
+- The licence is `v1.<expiresAtMs>.<nonce>.<hmac>`, signed with
+  `AI_LICENSE_SECRET` and verified with Web Crypto in the Worker. No KV read, so
+  a licensed request costs the same as an unlicensed one. It travels in
+  `x-ai-license` or `?ai_key=`.
+- `/api/ai-license/request` quotes the price; `/api/ai-license/claim` takes
+  `{"txHash":"0x…"}`, reads the Base transaction through `eth_getTransactionReceipt`
+  and `eth_getBlockByNumber` (`src/lib/base-payment.ts`) and mints the key. Only
+  an ERC-20 `Transfer` of the USDC contract to the wallet counts — a plain ETH
+  transfer to the same address is not a payment.
+- The nonce is derived from the transaction hash, so a replayed claim returns the
+  same key instead of a second one, and nothing has to be stored to prevent it.
+  The key expires at payment time plus `AI_LICENSE_DAYS`, so a crawler that stops
+  paying stops reading.
+- Env: `AI_LICENSE_SECRET` (required, else the claim route answers 503),
+  `AI_LICENSE_WALLET` (default `0x988d2684ab66206324e35c032558d6d9bd938fbc`),
+  `AI_LICENSE_PRICE_USD` (30), `AI_LICENSE_DAYS` (30), `BASE_RPC_URL`
+  (`https://mainnet.base.org`).
+- `scripts/test-ai-license.ts` (`pnpm test:ai-license`) covers the classifier,
+  the licence round trip, tampering, expiry, the transfer log filter and
+  `verifyUsdcPayment` against a fake RPC.
+- Limits worth stating plainly: a UA is self-declared, so a crawler that claims
+  to be Googlebot is admitted; Cloudflare's own bot verification (or Pay Per
+  Crawl / x402 on a paid plan) is the only way past that. And a gate cannot make
+  a crawler pay — it can only refuse the ones that do not.
+
 ## Book gates (`src/lib/book-gates.ts`)
 
 - `evaluateLanguage()` — rejects metadata/title languages that do not match the
