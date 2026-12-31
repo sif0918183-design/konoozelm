@@ -54,7 +54,8 @@ export default function AiLicensePageEn() {
           <strong>Network:</strong> Base (8453) — <strong>Asset:</strong> USDC
         </p>
         <p>
-          <strong>Price:</strong> 30 USDC per 30 days, set by <code dir="ltr">AI_LICENSE_PRICE_USD</code>.
+          <strong>Price and period:</strong> as quoted in the card below, set on the worker by{' '}
+          <code dir="ltr">AI_LICENSE_PRICE_USD</code> and <code dir="ltr">AI_LICENSE_DAYS</code>.
         </p>
       </div>
 

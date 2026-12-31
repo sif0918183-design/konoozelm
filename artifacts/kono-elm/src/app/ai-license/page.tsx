@@ -53,8 +53,8 @@ export default function AiLicensePage() {
           <strong>الشبكة:</strong> Base (8453) — <strong>العملة:</strong> USDC
         </p>
         <p>
-          <strong>السعر:</strong> 30 USDC لكل 30 يومًا، ويُضبط من لوحة الإعدادات عبر{' '}
-          <code dir="ltr">AI_LICENSE_PRICE_USD</code>.
+          <strong>السعر والمدة:</strong> كما في بطاقة التسعيرة أدناه، ويُضبطان على العامل عبر{' '}
+          <code dir="ltr">AI_LICENSE_PRICE_USD</code> و<code dir="ltr">AI_LICENSE_DAYS</code>.
         </p>
       </div>
 
