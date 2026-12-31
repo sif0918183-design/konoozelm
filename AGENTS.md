@@ -191,6 +191,30 @@ cover, so the block lands on every route rather than on the page component.
   Crawl / x402 on a paid plan) is the only way past that. And a gate cannot make
   a crawler pay — it can only refuse the ones that do not.
 
+## Supabase egress is a budget too (5 GB on the free plan)
+
+The project went to 8.33 GB of egress in one cycle without a single extra
+visitor, because the app asked for columns it never rendered.
+
+- `CARD_COLUMNS` in `src/lib/seo-data.ts` is the whole list a book card needs.
+  Every multi-row query uses it: a section grid (60 rows), the related-books
+  block (98 rows per book page), an author page (200 rows) and the home rail.
+  `select('*')` there pulled `description` - kilobytes of Arabic per row - into
+  a Worker that rendered one page.
+- The book page still reads one full row (`description` is its body text) and
+  the admin list still needs it; everything else does not.
+- The hot readers are wrapped in `React.cache`, so `generateMetadata` and the
+  page share one query per render instead of running it twice.
+- `getCategoryBookCounts()` was the largest single source: the sweep asks before
+  and after every section, and the old count read the whole catalogue one
+  `category_slug` column at a time (~350 KB a call, hundreds of calls a day).
+  It now calls `category_book_counts()` (one request, about a kilobyte), caches
+  for 60 s and only falls back to the row-by-row count when the function is
+  missing. `supabase/category-counts.sql` creates it - apply it in the SQL
+  editor, otherwise the fallback keeps the old cost.
+- The sitemap (`revalidate = 21600`) already selects four columns; keep it that
+  way, it walks 17k rows twice a day.
+
 ## Book gates (`src/lib/book-gates.ts`)
 
 - `evaluateLanguage()` — rejects metadata/title languages that do not match the

@@ -1,5 +1,24 @@
+import * as React from 'react';
 import { supabase, supabaseAdmin } from './supabase';
 import { getDeterministicSuffix, getShortSlug } from './slug-utils';
+
+// Next exposes React's request-scoped `cache`; plain Node (scripts, tests) does
+// not. Without it a book page reads the same row twice per render, once for
+// generateMetadata and once for the page, and both land in Supabase egress.
+const cache: <T>(fn: T) => T =
+  typeof (React as any).cache === 'function' ? (React as any).cache : (fn) => fn;
+
+/**
+ * Every column a book card renders, and nothing else.
+ *
+ * `description` is the heavy column - a few kilobytes of Arabic per row, twice
+ * that in UTF-8 - and only the book page needs it. A section grid asks for
+ * sixty rows, the related-books block for ninety-eight and an author page for
+ * two hundred: selecting `*` there sent megabytes into a Worker that renders a
+ * single page, which is what pushed the free plan past its egress allowance.
+ */
+const CARD_COLUMNS =
+  'archive_id, title, author, slug, new_slug, category, category_slug, seo_title, lang, created_at, parts_count';
 
 export interface SeoBook {
   slug: string;
@@ -7,8 +26,9 @@ export interface SeoBook {
   new_slug?: string;
   title: string;
   author: string;
-  description: string;
-  category: string;
+  /** Present on the book page query only; the card queries leave it out. */
+  description?: string;
+  category?: string;
   category_slug?: string;
   archiveId: string;
   seoTitle?: string;
@@ -172,7 +192,7 @@ export async function getRecentBooks(limit: number = 50, lang: string = 'ar'): P
 
   const { data, error } = await supabase
     .from('seo_books')
-    .select('*')
+    .select(CARD_COLUMNS)
     .eq('lang', lang)
     .order('created_at', { ascending: false })
     .limit(limit);
@@ -186,11 +206,11 @@ export async function getRecentBooks(limit: number = 50, lang: string = 'ar'): P
   }));
 }
 
-export async function getFeaturedBooks(limit: number = 12, lang: string = 'ar'): Promise<SeoBook[]> {
+async function getFeaturedBooksImpl(limit: number = 12, lang: string = 'ar'): Promise<SeoBook[]> {
   if (!supabase) return [];
   const { data, error } = await supabase
     .from('seo_books')
-    .select('*')
+    .select(CARD_COLUMNS)
     .eq('lang', lang)
     .order('created_at', { ascending: false })
     .limit(limit);
@@ -202,6 +222,8 @@ export async function getFeaturedBooks(limit: number = 12, lang: string = 'ar'):
     seoTitle: b.seo_title
   }));
 }
+
+export const getFeaturedBooks = cache(getFeaturedBooksImpl);
 
 function isMissingColumnError(error: any): boolean {
   return error?.code === 'PGRST204' || /suffix|column/i.test(error?.message || '');
@@ -309,7 +331,7 @@ export async function deleteSeoBook(archiveId: string, lang?: string) {
   }
 }
 
-export async function getTotalBookCount(lang: string = 'ar'): Promise<number> {
+async function getTotalBookCountImpl(lang: string = 'ar'): Promise<number> {
   if (!supabase) return 0;
   const { count, error } = await supabase
     .from('seo_books')
@@ -323,8 +345,43 @@ export async function getTotalBookCount(lang: string = 'ar'): Promise<number> {
   return count || 0;
 }
 
+export const getTotalBookCount = cache(getTotalBookCountImpl);
+
+const COUNT_CACHE_TTL_MS = 60_000;
+const countCache = new Map<string, { at: number; counts: Record<string, number> }>();
+
+/**
+ * Books per section. The sweep asks for this before and after every section,
+ * so a row-by-row count of the whole catalogue was the biggest single consumer
+ * of Supabase egress on the free plan (about 220 KB a call, hundreds of calls a
+ * day). Three ways down, tried in order:
+ *
+ * 1. `category_book_counts()` - one request, about a kilobyte, needs
+ *    supabase/category-counts.sql;
+ * 2. a 60 second memory cache, so the second call inside a section is free;
+ * 3. the old paging loop, kept for databases without the function.
+ */
 export async function getCategoryBookCounts(lang: string = 'ar'): Promise<Record<string, number>> {
   if (!supabase) return {};
+
+  const cached = countCache.get(lang);
+  if (cached && Date.now() - cached.at < COUNT_CACHE_TTL_MS) return cached.counts;
+
+  const remember = (counts: Record<string, number>) => {
+    countCache.set(lang, { at: Date.now(), counts });
+    return counts;
+  };
+
+  try {
+    const { data, error } = await supabase.rpc('category_book_counts', { p_lang: lang });
+    if (!error && data) {
+      const counts: Record<string, number> = {};
+      (data as { category_slug: string; book_count: number }[]).forEach((row) => {
+        counts[row.category_slug || 'عام'] = Number(row.book_count) || 0;
+      });
+      return remember(counts);
+    }
+  } catch {}
 
   // PostgREST caps a response at 1000 rows, and both editions are past that, so
   // the counts have to be read page by page or the later sections report zero.
@@ -341,7 +398,7 @@ export async function getCategoryBookCounts(lang: string = 'ar'): Promise<Record
 
     if (error) {
       console.error('Supabase error (getCategoryBookCounts):', error);
-      return {};
+      return cached ? cached.counts : {};
     }
 
     (data || []).forEach((book) => {
@@ -352,10 +409,10 @@ export async function getCategoryBookCounts(lang: string = 'ar'): Promise<Record
     if (!data || data.length < pageSize) break;
   }
 
-  return counts;
+  return remember(counts);
 }
 
-export async function getCategories(lang: string = 'ar'): Promise<Category[]> {
+async function getCategoriesImpl(lang: string = 'ar'): Promise<Category[]> {
   if (!supabase) return [];
   const { data, error } = await supabase
     .from('seo_categories')
@@ -370,6 +427,8 @@ export async function getCategories(lang: string = 'ar'): Promise<Category[]> {
   }
   return data;
 }
+
+export const getCategories = cache(getCategoriesImpl);
 
 export async function saveCategory(category: Category) {
   if (!supabaseAdmin) {
@@ -414,7 +473,7 @@ export async function saveCategory(category: Category) {
   }
 }
 
-export async function getAuthors(lang: string = 'ar'): Promise<Author[]> {
+async function getAuthorsImpl(lang: string = 'ar'): Promise<Author[]> {
   if (!supabase) return [];
   const { data, error } = await supabase
     .from('seo_authors')
@@ -426,7 +485,9 @@ export async function getAuthors(lang: string = 'ar'): Promise<Author[]> {
   return data;
 }
 
-export async function getAuthorBySlug(slug: string, lang: string = 'ar'): Promise<Author | undefined> {
+export const getAuthors = cache(getAuthorsImpl);
+
+async function getAuthorBySlugImpl(slug: string, lang: string = 'ar'): Promise<Author | undefined> {
   if (!supabase) return undefined;
   const { data, error } = await supabase
     .from('seo_authors')
@@ -438,6 +499,8 @@ export async function getAuthorBySlug(slug: string, lang: string = 'ar'): Promis
   if (error) return undefined;
   return data;
 }
+
+export const getAuthorBySlug = cache(getAuthorBySlugImpl);
 
 export async function saveAuthor(author: Author) {
   if (!supabaseAdmin) {
@@ -460,9 +523,13 @@ export async function saveAuthor(author: Author) {
   }
 }
 
-export async function getBookByArchiveId(id: string, lang?: string): Promise<SeoBook | undefined> {
+async function getBookByArchiveIdImpl(
+  id: string,
+  lang?: string,
+  columns: string = '*'
+): Promise<SeoBook | undefined> {
   if (!supabase) return undefined;
-  let query = supabase.from('seo_books').select('*').eq('archive_id', id);
+  let query = supabase.from('seo_books').select(columns).eq('archive_id', id);
   if (lang) query = query.eq('lang', lang);
 
   // The same Archive.org item can now exist once per language, so this must not
@@ -471,17 +538,20 @@ export async function getBookByArchiveId(id: string, lang?: string): Promise<Seo
 
   if (error || !data || data.length === 0) return undefined;
 
+  const row = data[0] as any;
   return {
-    ...data[0],
-    archiveId: data[0].archive_id,
-    seoTitle: data[0].seo_title
+    ...row,
+    archiveId: row.archive_id,
+    seoTitle: row.seo_title
   };
 }
+
+export const getBookByArchiveId = cache(getBookByArchiveIdImpl);
 
 /**
  * Finds a book by its deterministic 6-character suffix.
  */
-export async function getBookBySuffix(suffix: string, lang?: string): Promise<SeoBook | undefined> {
+async function getBookBySuffixImpl(suffix: string, lang?: string): Promise<SeoBook | undefined> {
   if (!supabase || !suffix) return undefined;
 
   // 1. Try to find by dedicated suffix column (O(1) indexed)
@@ -571,7 +641,9 @@ export async function getBookBySuffix(suffix: string, lang?: string): Promise<Se
   return undefined;
 }
 
-export async function getBookBySlug(slug: string, lang?: string): Promise<SeoBook | undefined> {
+export const getBookBySuffix = cache(getBookBySuffixImpl);
+
+async function getBookBySlugImpl(slug: string, lang?: string): Promise<SeoBook | undefined> {
   if (!supabase) return undefined;
 
   // 1. Search by new_slug first
@@ -606,7 +678,9 @@ export async function getBookBySlug(slug: string, lang?: string): Promise<SeoBoo
   };
 }
 
-export async function getCategoryBySlug(slug: string, lang: string = 'ar'): Promise<Category | undefined> {
+export const getBookBySlug = cache(getBookBySlugImpl);
+
+async function getCategoryBySlugImpl(slug: string, lang: string = 'ar'): Promise<Category | undefined> {
   if (!supabase) return undefined;
   const { data, error } = await supabase
     .from('seo_categories')
@@ -621,6 +695,8 @@ export async function getCategoryBySlug(slug: string, lang: string = 'ar'): Prom
   }
   return data;
 }
+
+export const getCategoryBySlug = cache(getCategoryBySlugImpl);
 
 /**
  * Archive identifiers only. The admin panel needs the set of ids that already
@@ -691,7 +767,7 @@ export async function getCategoryBookSummaries(
  * A section can hold several hundred books, and rendering all of them made a
  * single page almost a megabyte of HTML and five thousand DOM nodes.
  */
-export async function getBooksByCategoryPage(
+async function getBooksByCategoryPageImpl(
   categorySlug: string,
   limit: number,
   offset: number,
@@ -716,6 +792,8 @@ export async function getBooksByCategoryPage(
   return { books, total: count ?? books.length };
 }
 
+export const getBooksByCategoryPage = cache(getBooksByCategoryPageImpl);
+
 /**
  * Simplified and direct fetch for books in a category.
  * Prioritizes category_slug for absolute matching as requested.
@@ -729,7 +807,7 @@ export async function getBooksByCategory(categorySlug: string, categoryTitle?: s
     // Direct query by category_slug and lang
     const { data, error, count } = await supabase
         .from('seo_books')
-        .select('*', { count: 'exact' })
+        .select(CARD_COLUMNS, { count: 'exact' })
         .eq('category_slug', categorySlug)
         .eq('lang', lang)
         .order('created_at', { ascending: true })
@@ -755,7 +833,7 @@ export async function getBooksByCategory(categorySlug: string, categoryTitle?: s
         console.log(`[getBooksByCategory] No results for slug, trying title match: ${categoryTitle}`);
         const { data: titleData } = await supabase
             .from('seo_books')
-            .select('*')
+            .select(CARD_COLUMNS)
             .eq('category', categoryTitle)
             .eq('lang', lang)
             .order('created_at', { ascending: true })
@@ -782,7 +860,7 @@ export async function getBooksByAuthor(author: string, limit: number = 10, lang:
   if (!supabase) return [];
   const { data, error } = await supabase
     .from('seo_books')
-    .select('*')
+    .select(CARD_COLUMNS)
     .eq('author', author)
     .eq('lang', lang)
     .order('created_at', { ascending: true })
@@ -808,7 +886,7 @@ export async function getBooksByAuthors(
   if (!supabase || authors.length === 0) return [];
   const { data, error } = await supabase
     .from('seo_books')
-    .select('*')
+    .select(CARD_COLUMNS)
     .in('author', authors)
     .eq('lang', lang)
     .order('title', { ascending: true })
@@ -852,7 +930,7 @@ function normalizeAuthor(value: string): string {
     .toLowerCase();
 }
 
-export async function getRelatedBooks(
+async function getRelatedBooksImpl(
   book: { archiveId: string; title: string; author?: string; categorySlug?: string; category?: string },
   limit: number = 6,
   lang: string = 'ar'
@@ -873,7 +951,7 @@ export async function getRelatedBooks(
     const byAuthor = book.author
       ? await supabase
           .from('seo_books')
-          .select('*')
+          .select(CARD_COLUMNS)
           .eq('lang', lang)
           .eq('author', book.author)
           .neq('archive_id', book.archiveId)
@@ -886,7 +964,7 @@ export async function getRelatedBooks(
     if (book.categorySlug) {
       const byCategory = await supabase
         .from('seo_books')
-        .select('*')
+        .select(CARD_COLUMNS)
         .eq('lang', lang)
         .eq('category_slug', book.categorySlug)
         .neq('archive_id', book.archiveId)
@@ -919,3 +997,5 @@ export async function getRelatedBooks(
   ranked.sort((a, b) => b.score - a.score || (a.row.archiveId < b.row.archiveId ? -1 : 1));
   return ranked.slice(0, limit).map((entry) => entry.row);
 }
+
+export const getRelatedBooks = cache(getRelatedBooksImpl);

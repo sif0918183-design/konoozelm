@@ -99,7 +99,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const canonicalPath = `/book/${encodeURIComponent(seoBook?.new_slug || arIdeal)}`;
   // The English edition has its own slug and may not exist at all, so the
   // alternate is only published when that row is really there.
-  const englishEdition = archiveId ? await getBookByArchiveId(archiveId, 'en') : undefined;
+  const englishEdition = archiveId ? await getBookByArchiveId(archiveId, 'en', 'archive_id, title, new_slug, slug, lang') : undefined;
   const englishPath = englishEdition
     ? `/en/book/${encodeURIComponent(
         englishEdition.new_slug || getShortSlug(englishEdition.title, englishEdition.archiveId, 'en')
