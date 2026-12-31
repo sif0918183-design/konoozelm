@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 import StaticPageLayout from '@/components/StaticPageLayout';
 import LicensePanel from '@/components/ai-license/LicensePanel';
+import { DEFAULT_LICENSE_WALLET } from '@/lib/ai-gate';
 
 export const metadata: Metadata = {
   title: 'AI content licence - Huda Library',
@@ -44,6 +45,18 @@ export default function AiLicensePageEn() {
         The key is bound to the payment itself: sending the same transaction hash again does not mint a second
         key, and the key expires after the stated period, so a crawler that stops paying stops reading.
       </p>
+
+      <div className="not-prose my-6 rounded-2xl border border-primary-900/10 bg-[#fcfcf8] p-4 text-sm text-gray-800">
+        <p className="mb-1">
+          <strong>Wallet:</strong> <code dir="ltr">{DEFAULT_LICENSE_WALLET}</code>
+        </p>
+        <p className="mb-1">
+          <strong>Network:</strong> Base (8453) — <strong>Asset:</strong> USDC
+        </p>
+        <p>
+          <strong>Price:</strong> 30 USDC per 30 days, set by <code dir="ltr">AI_LICENSE_PRICE_USD</code>.
+        </p>
+      </div>
 
       <LicensePanel lang="en" />
 

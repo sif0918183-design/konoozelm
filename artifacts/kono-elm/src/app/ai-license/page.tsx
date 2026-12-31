@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 import StaticPageLayout from '@/components/StaticPageLayout';
 import LicensePanel from '@/components/ai-license/LicensePanel';
+import { DEFAULT_LICENSE_WALLET } from '@/lib/ai-gate';
 
 export const metadata: Metadata = {
   title: 'ترخيص استخدام المحتوى للذكاء الاصطناعي - مكتبة هدى',
@@ -43,6 +44,19 @@ export default function AiLicensePage() {
         المفتاح مرتبط بالدفعة نفسها: إعادة إرسال رقم المعاملة لا تصدر مفتاحًا ثانيًا، والمفتاح ينتهي بعد المدة
         المعلنة، فمن توقّف عن الدفع توقّف وصوله.
       </p>
+
+      <div className="not-prose my-6 rounded-2xl border border-primary-900/10 bg-[#fcfcf8] p-4 text-sm text-gray-800">
+        <p className="mb-1">
+          <strong>المحفظة:</strong> <code dir="ltr">{DEFAULT_LICENSE_WALLET}</code>
+        </p>
+        <p className="mb-1">
+          <strong>الشبكة:</strong> Base (8453) — <strong>العملة:</strong> USDC
+        </p>
+        <p>
+          <strong>السعر:</strong> 30 USDC لكل 30 يومًا، ويُضبط من لوحة الإعدادات عبر{' '}
+          <code dir="ltr">AI_LICENSE_PRICE_USD</code>.
+        </p>
+      </div>
 
       <LicensePanel lang="ar" />
 
