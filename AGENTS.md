@@ -576,14 +576,25 @@ CPU budget applies:
   with page one.
 - A deploy ships new chunk names, and every stored page still names the old
   ones, so the browser keeps running the previous JavaScript on fresh HTML.
-  The job therefore runs on a push that touches `artifacts/kono-elm/src`,
-  `worker.ts` or the Next config, with `refresh=9500` — a full re-render. Without
-  it a client-side fix is deployed and invisible: the donation card stayed
-  once-per-two-weeks for hours after its change went out.
+  The job used to run on a push that touched `artifacts/kono-elm/src`,
+  `worker.ts` or the Next config with `refresh=9500` — a full re-render — and
+  that cost 9,500 Worker requests and the bulk of the Supabase egress on every
+  deploy: ten such runs in a week took the project to 9.49 GB of a 5 GB
+  allowance. The trigger is gone. Re-render by hand when a client-side fix has
+  to reach stored pages immediately (`gh workflow run prerender-books.yml -f
+  refresh=9000`), and accept that otherwise the change arrives with the
+  nightly slice.
 - The sweep dispatches this job itself once it has added books
   (`gh workflow run prerender-books.yml` in `auto-add-books.yml`), because
   GitHub's own schedule for it lands hours late: 02:15 was observed running at
   08:43.
+- The free plan allows 100,000 Worker requests a day and the site measured
+  87,900 a day, which is why it answered 1027. A page view costs one request
+  per image: 26 for a section (20 covers), 17 for the home page, 14 for a book
+  page, and 29-32 more that the assets layer serves for free. Covers are
+  therefore the largest removable block, ahead of the HTML itself; the next
+  step, once the push trigger is gone, is to stop routing card covers through
+  `/thumb` in the Worker.
 
 `PRERENDER_META_BASE` makes `getStoredBookMeta()` read `/book-meta/<id>` over
 HTTP when it runs outside a Worker, so the Actions render produces the same
