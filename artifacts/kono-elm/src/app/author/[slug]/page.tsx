@@ -125,6 +125,7 @@ export default async function AuthorPage({ params }: Props) {
               <Link
                 key={book.archiveId}
                 href={`/book/${encodeURIComponent(bookSlug)}`}
+                prefetch={false}
                 className="group bg-white rounded-2xl p-6 shadow-sm hover:shadow-xl transition-all border border-gray-100 hover:border-gold-200 flex flex-col h-full"
               >
                 <div className="w-12 h-12 bg-primary-50 rounded-xl flex items-center justify-center mb-4 group-hover:bg-gold-50 transition-colors">

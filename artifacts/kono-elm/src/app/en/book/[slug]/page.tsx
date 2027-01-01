@@ -526,6 +526,7 @@ export default async function EnglishBookPage({ params }: Props) {
                       <Link
                         key={book.archiveId}
                         href={`/en/book/${encodeURIComponent(getShortSlug(book.title, book.archiveId, lang))}`}
+                        prefetch={false}
                         className="group p-4 bg-gray-50 rounded-2xl hover:bg-white hover:shadow-md border border-transparent hover:border-gold-200 transition-all flex items-center gap-4"
                       >
                         <div className="w-12 h-16 bg-white rounded-lg overflow-hidden border border-gray-100 flex-shrink-0">
