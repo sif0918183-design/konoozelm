@@ -7,6 +7,7 @@ import SocialBar from '@/components/ads/SocialBar';
 import LanguageRedirector from '@/components/LanguageRedirector';
 import DocumentLanguageSetter from '@/components/DocumentLanguageSetter';
 import { Analytics } from "@vercel/analytics/react";
+import { adsEnabled, socialBarSrc } from '@/lib/ads';
 import { getSiteUrl } from '@/lib/utils';
 
 // One family carries the interface; Amiri is only used for display headings, so
@@ -76,6 +77,20 @@ export default function RootLayout({
         <PWAInstallPrompt />
         <DonationWidget lang="ar" />
         <SocialBar />
+        {adsEnabled && socialBarSrc ? (
+          // The Social Bar vendor ships a plain tag for the end of <body> and
+          // serves nothing when the script arrives late: a dynamic injection
+          // after hydration asked for it once the page had loaded, which the
+          // network answered with an empty 403. The tag therefore ships in the
+          // HTML, before the closing body tag, exactly as documented; the
+          // component above only covers pages stored before this tag existed.
+          <script
+            src={socialBarSrc}
+            async
+            data-cfasync="false"
+            data-huda-social-bar="static"
+          />
+        ) : null}
         <Analytics />
         <script
           dangerouslySetInnerHTML={{

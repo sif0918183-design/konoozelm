@@ -88,9 +88,6 @@ export const socialBarSrc =
   process.env.NEXT_PUBLIC_ADSTERRA_SOCIAL_BAR_SRC?.trim() ||
   'https://bauval.org/14/502119867360dcf8fb64639f085d4a66';
 
-/** Idle time before the Social Bar script is attached to the document. */
-export const SOCIAL_BAR_DELAY_MS = 2_500;
-
 /**
  * How far outside the viewport a slot still asks for an ad. A phone shows about
  * one screen before the reader scrolls, so 1200px covers the next block; an ad

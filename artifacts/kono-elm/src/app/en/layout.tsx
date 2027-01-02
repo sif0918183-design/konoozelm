@@ -3,7 +3,6 @@ import { Tajawal, Amiri } from 'next/font/google';
 import '../globals.css';
 import PWAInstallPrompt from '@/components/PWAInstallPrompt';
 import DonationWidget from '@/components/DonationWidget';
-import SocialBar from '@/components/ads/SocialBar';
 import LanguageRedirector from '@/components/LanguageRedirector';
 import DocumentLanguageSetter from '@/components/DocumentLanguageSetter';
 import { getSiteUrl } from '@/lib/utils';
@@ -60,7 +59,6 @@ export default function EnglishLayout({
       <DocumentLanguageSetter />
       {children}
       <DonationWidget lang="en" />
-      <SocialBar />
       <script
         dangerouslySetInnerHTML={{
           __html: `
