@@ -1,4 +1,11 @@
-import { adZones, type AdZone } from '@/lib/ads';
+import {
+  adZones,
+  hilltopEnabled,
+  hilltopPerPage,
+  hilltopSnippet,
+  hilltopZones,
+  type AdZone,
+} from '@/lib/ads';
 
 /**
  * Client-side bookkeeping for one document.
@@ -163,4 +170,45 @@ export function ensureZoneScript(zone: AdZone, container: Element, again = false
     script.onerror = () => resolve();
     (document.head || document.body).appendChild(script);
   });
+}
+
+const hilltopSpent = new Set<string>();
+let hilltopUsed = 0;
+
+/** Zones this document has left to spend on the second provider. */
+export function hilltopLeft(): number {
+  return Math.max(0, hilltopPerPage - hilltopUsed);
+}
+
+/**
+ * Picks the next HilltopAds zone for a page. `seed` is the slot's own hash, so a
+ * page spends a different zone in each of its slots and the six are shared out
+ * over the site instead of the first one taking every impression.
+ */
+export function pickHilltopZone(seed: number): AdZone | undefined {
+  if (typeof document === 'undefined') return undefined;
+  if (!hilltopEnabled || hilltopLeft() === 0) return undefined;
+
+  const free = hilltopZones.filter((zone) => !hilltopSpent.has(zone.key));
+  if (free.length === 0) return undefined;
+
+  const zone = free[Math.abs(seed) % free.length];
+  hilltopSpent.add(zone.key);
+  hilltopUsed += 1;
+  return zone;
+}
+
+/**
+ * Pastes one zone where the ad belongs. The vendor's loader inserts itself
+ * before `document.currentScript`, so the snippet must run as an inline script
+ * inside the slot: an appended external script has no position to inherit.
+ */
+export function injectHilltopZone(zone: AdZone, host: Element): void {
+  if (typeof document === 'undefined') return;
+  if (host.querySelector(`script[data-huda-hilltop="${zone.key}"]`)) return;
+
+  const script = document.createElement('script');
+  script.setAttribute('data-huda-hilltop', zone.key);
+  script.textContent = hilltopSnippet(zone.src);
+  host.appendChild(script);
 }

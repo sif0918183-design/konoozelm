@@ -9,12 +9,16 @@ import {
   AD_EMPTY_TIMEOUT_OFFSCREEN_MS,
   AD_RETRY_AFTER_MS,
   adsEnabled,
+  hilltopEnabled,
   type AdZone,
 } from '@/lib/ads';
 import {
   ensureZoneScript,
   getAdsSnapshot,
+  hilltopLeft,
+  injectHilltopZone,
   markZoneRendered,
+  pickHilltopZone,
   registerSlot,
   releaseSlot,
   setSlotVisible,
@@ -78,6 +82,7 @@ function installAdDebug(): void {
         slots: Object.keys(store.slots).length,
         containers: containers.length,
         filled: containers.filter((element) => element.childElementCount > 0).length,
+        hilltop: document.querySelectorAll('script[data-huda-hilltop]').length,
         visible,
         socialBar: document.querySelector('script[data-huda-social-bar]') ? 1 : 0,
       };
@@ -117,7 +122,7 @@ function mountAdDebugPanel(store: { slots: Record<string, AdDebugSlot>; summary?
       return `${id.slice(0, 22)} ${slot.visible ? 'in-view' : 'off-screen'} ${zones}`;
     });
     panel.textContent =
-      `slots ${summary.slots} | containers ${summary.containers} | filled ${summary.filled} | visible ${summary.visible} | social ${summary.socialBar ?? 0}\n` +
+      `slots ${summary.slots} | containers ${summary.containers} | filled ${summary.filled} | visible ${summary.visible} | social ${summary.socialBar ?? 0} | hilltop ${summary.hilltop ?? 0}\n` +
       rows.join('\n');
   };
 
@@ -212,11 +217,23 @@ export default function AdSlot({
     const keys = zoneKeys.split(',');
     const hostFor = (key: string) => grid.querySelector<HTMLDivElement>(`[id="container-${key}"]`);
 
+    // A container that holds an iframe the network left blank still has a child,
+    // so "did the slot fill" is measured on height: a creative is at least a
+    // line tall, an empty response is a zero-height frame.
+    const painted = (host: Element | null): boolean => {
+      if (!host || host.childElementCount === 0) return false;
+      return Array.from(host.children).some((child) => child.getBoundingClientRect().height >= 20);
+    };
+
+    // A container taken over by the second provider is not an Adsterra zone
+    // that painted, so it must stay available to another slot.
+    const fallbackKeys = new Set<string>();
+
     const countFilled = () => {
       let filled = 0;
       keys.forEach((key) => {
-        if ((hostFor(key)?.childElementCount ?? 0) === 0) return;
-        markZoneRendered(key);
+        if (!painted(hostFor(key))) return;
+        if (!fallbackKeys.has(key)) markZoneRendered(key);
         filled += 1;
       });
       return filled;
@@ -232,7 +249,7 @@ export default function AdSlot({
         zones: keys.map((key) => ({
           key: key.slice(0, 8),
           injected: injectedKeys.has(key),
-          filled: (hostFor(key)?.childElementCount ?? 0) > 0,
+          filled: painted(hostFor(key)),
         })),
         visible: visibleRef.current,
       };
@@ -245,18 +262,58 @@ export default function AdSlot({
     let injectTimer = 0;
     let confirmTimer = 0;
     let injected = false;
+    let hilltopInjected = false;
+    let hilltopTimer = 0;
+
+    // Adsterra sells a zone or answers with nothing, and it fills three of the
+    // eight on a good day. Every container it left blank gets a HilltopAds zone
+    // pasted into it instead of staying a hole in the row.
+    const fillEmptyContainers = (): boolean => {
+      if (hilltopInjected || overlay || !hilltopEnabled) return false;
+
+      const seed = slot.split('').reduce((sum, char) => sum + char.charCodeAt(0), 0);
+      let filled = false;
+
+      keys.forEach((key, index) => {
+        const host = hostFor(key);
+        if (!host || painted(host) || hilltopLeft() === 0) return;
+        const zone = pickHilltopZone(seed + index);
+        if (!zone) return;
+        injectHilltopZone(zone, host);
+        fallbackKeys.add(key);
+        filled = true;
+      });
+
+      if (!filled) return false;
+
+      hilltopInjected = true;
+      // The second provider answers with nothing as well when it has no ad for
+      // this visitor, and a box that never fills is worse than no box.
+      hilltopTimer = window.setTimeout(() => {
+        if (countFilled() > 0) return;
+        setStatus('empty');
+      }, 8_000);
+      return true;
+    };
 
     // An ad blocker or an unsold zone leaves every container empty; an empty
     // frame reads as a broken page, so the slot hides — but a slot nobody can
     // see may wait much longer, because the ad that arrives late is still an
     // ad the reader will see when they scroll down to it.
     const hideWhenEmpty = () => {
-      if (countFilled() > 0) return;
-      if (visibleRef.current || Date.now() - startedAt >= AD_EMPTY_TIMEOUT_OFFSCREEN_MS) {
-        setStatus('empty');
+      const settled = visibleRef.current || Date.now() - startedAt >= AD_EMPTY_TIMEOUT_OFFSCREEN_MS;
+      if (!settled) {
+        emptyTimer = window.setTimeout(hideWhenEmpty, 5_000);
         return;
       }
-      emptyTimer = window.setTimeout(hideWhenEmpty, 5_000);
+
+      const usedFallback = fillEmptyContainers();
+      if (countFilled() > 0 || usedFallback) {
+        setStatus('filled');
+        report();
+        return;
+      }
+      setStatus('empty');
     };
 
     const runScripts = (again: boolean) => {
@@ -286,9 +343,7 @@ export default function AdSlot({
         // minute; one more run often fills it. Only the containers that stayed
         // empty are retried, so a zone that painted is never asked twice.
         retryTimer = window.setTimeout(() => {
-          const empties = zonesRef.current.filter(
-            (zone) => (hostFor(zone.key)?.childElementCount ?? 0) === 0
-          );
+          const empties = zonesRef.current.filter((zone) => !painted(hostFor(zone.key)));
           if (empties.length === 0) return;
           empties.forEach((zone) => {
             const host = hostFor(zone.key);
@@ -344,6 +399,7 @@ export default function AdSlot({
       window.clearTimeout(emptyTimer);
       window.clearTimeout(injectTimer);
       window.clearTimeout(retryTimer);
+      window.clearTimeout(hilltopTimer);
     };
   }, [zoneKeys]);
 

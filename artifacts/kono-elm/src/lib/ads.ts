@@ -15,6 +15,8 @@ export interface AdZone {
   key: string;
   /** Script URL that ships the zone. */
   src: string;
+  /** A HilltopAds zone draws itself from a pasted snippet, not into a container. */
+  provider?: 'adsterra' | 'hilltop';
 }
 
 /**
@@ -111,6 +113,86 @@ export const AD_EMPTY_TIMEOUT_OFFSCREEN_MS = 25_000;
 /** A zone that painted nothing gets one more script run before it is written off. */
 export const AD_RETRY_AFTER_MS = 6_000;
 
+/**
+ * Second provider. Adsterra sells eight zones and often fills three of them, so
+ * every slot past the third stayed blank; HilltopAds takes those leftovers.
+ *
+ * Its code is one obfuscated loader per zone and the format is decided on their
+ * side (banner, in-page push, popunder, video), so the snippet is pasted where
+ * the ad should sit and the network draws it there. The zones are pasted in the
+ * order they should be spent: the first one a page reaches for is the first in
+ * this list.
+ */
+const DEFAULT_HILLTOP_ZONES: AdZone[] = [
+  {
+    key: 'ht-1',
+    provider: 'hilltop',
+    src: 'https://acidic-sock.com/b.XtVjsgdhGYlE0FYQWocD/DeFm/9RuXZ/UiltkdPbTbcf0tNgDLED2zMyD/UJtJNHzeQ/0/MnTBYMwBOUQ_',
+  },
+  {
+    key: 'ht-2',
+    provider: 'hilltop',
+    src: 'https://acidic-sock.com/boXdVts.dIGylx0XYfWQcd/VePmR9/ulZeUBlakQPLTBcG0eNVDMEc1LOVTvMQtSNizeQS0_MZTOUh5/Newi',
+  },
+  {
+    key: 'ht-3',
+    provider: 'hilltop',
+    src: 'https://acidic-sock.com/bxX_VUs.dGG/l/0HYRWQcl/YebmK9/u/ZsUOl/kOP/Twch0_MZzEghz/NyDVkJt_N/zbQ/z/ODDjMe1FMUwO',
+  },
+  {
+    key: 'ht-4',
+    provider: 'hilltop',
+    src: 'https://acidic-sock.com/bMXzV.sLdRGil/0iYCW/cm/debm/9TuBZ/Ukl/kNPsTtct0/Mnz_ghw/O/DgkStBNwzdQdz/OZDtAo5CMXw_',
+  },
+  {
+    key: 'ht-5',
+    provider: 'hilltop',
+    src: 'https://acidic-sock.com/b.X/V/shd/Gmlq0/YnWUcu/zeIms9GuMZ/UAlCk/P/TWcR0vM_z_g/wsOADrkktTNIzBQUz/OiDhAt5fMSwO',
+  },
+  {
+    key: 'ht-6',
+    provider: 'hilltop',
+    src: 'https://acidic-sock.com/b/XrV.sTdmGkla0NYrWicN/YeTm_9/uGZYUVl/k/PeT/cm0TNMDOc/5YNKDSkCt/NVzUQa0TNFzwk/1/MUwe',
+  },
+];
+
+const configuredHilltop = parseZones(process.env.NEXT_PUBLIC_HILLTOP_ZONES).map((zone) => ({
+  ...zone,
+  provider: 'hilltop' as const,
+}));
+
+export const hilltopZones: AdZone[] =
+  configuredHilltop.length > 0 ? configuredHilltop : DEFAULT_HILLTOP_ZONES;
+
+/**
+ * How many HilltopAds zones one page may spend. Their own guidance is not to
+ * stack zones on a page, and a format that covers the screen would cost more in
+ * readers than it earns; three leaves room for the leftovers without burying
+ * the page. Raise it with NEXT_PUBLIC_HILLTOP_PER_PAGE when the panel shows a
+ * mix that renders inside the slot (banners) rather than over the page.
+ */
+export const hilltopPerPage = (() => {
+  const value = Number(process.env.NEXT_PUBLIC_HILLTOP_PER_PAGE);
+  if (!Number.isFinite(value)) return 3;
+  return Math.min(Math.max(Math.trunc(value), 0), DEFAULT_HILLTOP_ZONES.length);
+})();
+
+export const hilltopEnabled = process.env.NEXT_PUBLIC_HILLTOP_ENABLED !== 'false' && hilltopPerPage > 0;
+
+/**
+ * The vendor's tag, rebuilt from the zone URL. It has to run as an inline
+ * script: it inserts its loader before `document.currentScript`, which is how
+ * the network learns where the ad belongs, and an external src would lose it.
+ */
+export function hilltopSnippet(src: string): string {
+  return (
+    '(function(cfg){var d=document,s=d.createElement("script"),' +
+    'l=d.currentScript||d.scripts[d.scripts.length-1];s.settings=cfg||{};' +
+    `s.src=${JSON.stringify(src)};s.async=true;` +
+    's.referrerPolicy="no-referrer-when-downgrade";l.parentNode.insertBefore(s,l);})({})'
+  );
+}
+
 export function adOrigin(zone: AdZone): string {
   try {
     return new URL(zone.src).origin;
@@ -122,7 +204,10 @@ export function adOrigin(zone: AdZone): string {
 /** Every origin a banner can come from: zones need not share a host. */
 export const adHosts: string[] = Array.from(
   new Set(
-    [...adZones.map((zone) => adOrigin(zone)), adOrigin({ key: 'social-bar', src: socialBarSrc })]
-      .filter((origin) => origin.length > 0)
+    [
+      ...adZones.map((zone) => adOrigin(zone)),
+      adOrigin({ key: 'social-bar', src: socialBarSrc }),
+      ...hilltopZones.map((zone) => adOrigin(zone)),
+    ].filter((origin) => origin.length > 0)
   )
 );

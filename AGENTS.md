@@ -335,13 +335,25 @@ Both editions carry eighteen general sections alongside the Islamic ones, so
   nothing".
 - Direct requests to a zone URL answer 403 without a browser session; that is
   their filter, not proof that the zone is broken. Judge fill from the browser.
-- **Social Bar** (`src/components/ads/SocialBar.tsx`) is the second format: one
-  script per document, no container, mounted in both layouts and skipped on
-  `/admin` and `/reader` (its floating icon would sit on the reader toolbar).
-  It is attached 2.5 s after mount, or on the first idle callback, so it stays
-  out of the first paint. `NEXT_PUBLIC_ADSTERRA_SOCIAL_BAR_SRC` replaces the
-  bundled zone. It earns where the native zones stay empty - it is sold per
-  impression, not per sold container.
+- **Social Bar** (`src/app/layout.tsx`) is the second format: no container, one
+  script per document, shipped as a plain tag before `</body>` exactly as the
+  vendor documents it. It was injected by `SocialBar.tsx` after hydration and
+  the network answered that request with an empty 403, which is why the bar
+  never appeared; the component now only covers pages stored before the tag
+  existed. It loads on `/admin` and `/reader` too. `NEXT_PUBLIC_ADSTERRA_SOCIAL_BAR_SRC`
+  replaces the bundled zone.
+- **HilltopAds** (`src/lib/ads.ts`, `hilltopZones`) is the third provider and
+  exists because Adsterra sells three zones of eight on a good day, leaving the
+  rest of the page blank. When a slot's Adsterra zones are still unpainted at
+  the empty timeout, the slot pastes one HilltopAds snippet into itself instead
+  of hiding, up to `NEXT_PUBLIC_HILLTOP_PER_PAGE` (3) a page. Their snippet has
+  to run inline inside the slot: the loader inserts itself before
+  `document.currentScript`, so an appended external script loses the position.
+  Their format (banner, in-page push, popunder, video) is chosen in their panel,
+  not in the code, which is why the per-page cap exists.
+- A slot counts as filled only when a child is at least 20px tall. Adsterra
+  answers an unsold zone with a zero-height frame, and counting that frame kept
+  an empty box on the page.
 - Native slots ask for an ad within `AD_PREFETCH_MARGIN_PX` (1200px) of the
   viewport. It was 800; one more block is requested per long page at a small
   LCP cost. Raising it further buys slots most readers never scroll to.
